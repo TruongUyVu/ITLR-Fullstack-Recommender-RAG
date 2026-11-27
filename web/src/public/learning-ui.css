@@ -537,3 +537,42 @@ body.admin-shell::before {
   .learning-quick-links { grid-template-columns: minmax(0, 1fr); }
   .learning-filter select { width: 100%; }
 }
+
+.lesson-reading {
+  margin: 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.lesson-reading > summary {
+  padding: 10px 14px;
+  color: var(--brand-700);
+  font-weight: 650;
+  cursor: pointer;
+}
+.lesson-reading-body {
+  padding: 0 clamp(13px, 3vw, 24px) 13px;
+  overflow-wrap: anywhere;
+}
+.lesson-reading-body pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 13px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.lesson-reading-body table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.lesson-reading-body th,
+.lesson-reading-body td {
+  padding: 6px 11px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}

@@ -284,6 +284,26 @@ trên máy bạn, không đụng gì tới dữ liệu/tài khoản thật của
 (lakehouse) thì tự tải dataset Olist từ Kaggle theo hướng dẫn ở `DataLake/README.md` - dataset đó
 công khai, không cần xin ai.
 
+### Khóa mẫu PostgreSQL
+
+Khóa **PostgreSQL thực hành: Quản lý ghi danh khóa học** có 4 bài đọc với dữ liệu mẫu, câu SQL, bài tập, đáp án và kết quả dự kiến. Học viên có thể đánh dấu từng bài để lưu tiến độ.
+
+Thêm khóa vào cơ sở dữ liệu của web đang chạy bằng Docker sau khi dựng lại dịch vụ web từ nhánh này.
+
+```bash
+docker compose up -d --build --wait web
+docker compose exec web node dist/db/seed-postgresql.js
+```
+
+Nếu chạy web trực tiếp, thực hiện trong thư mục `web` với cấu hình cơ sở dữ liệu hiện tại.
+
+```bash
+npm run migrate
+npm run seed:postgresql
+```
+
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chạy các truy vấn trong cùng một phiên psql hoặc Query Tool của pgAdmin để dùng chung các bảng tạm.
+
 ---
 
 ## Thuật toán

@@ -21,13 +21,13 @@
   <h2 class="section-title">Bài học hiện có (<%= lessons.length %>)</h2>
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>#</th><th>Tên</th><th>YouTube ID</th><th>Trạng thái</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Tên</th><th>Nội dung</th><th>Trạng thái</th><th></th></tr></thead>
     <tbody>
       <% lessons.forEach(function(l, i){ %>
         <tr>
           <td class="muted small"><%= i+1 %></td>
           <td><%= l.title %></td>
-          <td class="muted small"><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener"><%= l.youtube_id %></a></td>
+          <td class="muted small"><% if (l.youtube_id) { %><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener"><%= l.youtube_id %></a><% } else { %>Bài đọc<% } %></td>
           <td><% if (l.approved) { %><span class="badge badge-course">đã đăng</span><% } else { %><span class="badge badge-warn">chờ duyệt (đóng góp)</span><% } %></td>
           <td class="row-actions">
             <% if (!l.approved) { %><form action="/admin/lessons/<%= l.id %>/approve" method="post"><%- include('partials/csrf') %><button class="btn-primary-sm">Duyệt</button></form><% } %>

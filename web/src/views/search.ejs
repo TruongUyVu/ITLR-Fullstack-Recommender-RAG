@@ -26,6 +26,17 @@
   </div>
 </form>
 
+<% const local = typeof localItems !== 'undefined' ? localItems : []; %>
+<% if (local.length) { %>
+  <section class="learning-section" aria-labelledby="local-courses-title">
+    <div class="learning-section-head"><h2 id="local-courses-title">Khóa học thực hành</h2></div>
+    <div class="grid learning-course-grid">
+      <% for (const item of local) { %>
+        <%- include('partials/course-card', { it: item, isSaved: savedIds.has(item.item_id) }) %>
+      <% } %>
+    </div>
+  </section>
+<% } %>
 <% const listing = typeof catalog !== 'undefined' ? catalog : null; %>
 <% if (recError) { %>
   <div class="alert" role="status">Dịch vụ tìm kiếm tạm thời chưa phản hồi. <a href="/search">Duyệt danh mục</a>.</div>
@@ -35,7 +46,7 @@
   <% } %>
   <% const items = data ? data.results : listing?.items || []; %>
   <% if (!items.length) { %>
-    <div class="empty">Không có nội dung phù hợp<% if (q) { %> với “<%= q %>”<% } %>. <a href="/search">Xem toàn bộ danh mục.</a></div>
+    <div class="empty">Không có <%= local.length ? 'gợi ý bổ sung' : 'nội dung phù hợp' %><% if (q) { %> với “<%= q %>”<% } %>. <a href="/search">Xem toàn bộ danh mục.</a></div>
   <% } else { %>
     <p class="muted"><%= data ? (items.length > 60 ? 'Hiển thị 60 trên ' : '') + items.length + ' kết quả' : 'Danh mục khóa học và tài liệu' %></p>
     <div class="grid learning-course-grid">

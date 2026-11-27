@@ -154,7 +154,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ;
 -- Lọc nhanh tin chưa đọc theo người nhận (đánh dấu đã xem).
 CREATE INDEX IF NOT EXISTS idx_dm_unread ON direct_messages (recipient_id, sender_id) WHERE read_at IS NULL;
 
--- ── Bài học video (YouTube) trong khóa học + tiến độ theo từng bài ─────────────
+-- ── Bài học trong khóa học + tiến độ theo từng bài ─────────────
 CREATE TABLE IF NOT EXISTS lessons (
   id         SERIAL PRIMARY KEY,
   course_id  INTEGER NOT NULL REFERENCES courses (item_id) ON DELETE CASCADE,
@@ -163,6 +163,18 @@ CREATE TABLE IF NOT EXISTS lessons (
   added_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS body_markdown TEXT;
+ALTER TABLE lessons ALTER COLUMN youtube_id DROP NOT NULL;
+DO $lesson_schema$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'lessons_has_content' AND conrelid = 'lessons'::regclass
+  ) THEN
+    ALTER TABLE lessons ADD CONSTRAINT lessons_has_content
+      CHECK (youtube_id IS NOT NULL OR NULLIF(btrim(body_markdown), '') IS NOT NULL);
+  END IF;
+END $lesson_schema$;
 CREATE INDEX IF NOT EXISTS idx_lessons_course ON lessons (course_id, id);
 
 CREATE TABLE IF NOT EXISTS lesson_progress (

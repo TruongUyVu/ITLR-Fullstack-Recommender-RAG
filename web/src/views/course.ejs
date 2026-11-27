@@ -47,7 +47,7 @@
         <label>Tiến độ: <b id="enroll-prog-val"><%= enrollment ? enrollment.progress : 0 %></b>%</label>
       </div>
       <div class="progress"><div class="progress-fill" id="enroll-bar" style="width: <%= enrollment ? enrollment.progress : 0 %>%"></div></div>
-      <p class="muted small">Tiến độ tự tính theo số bài học video đã xem xong.</p>
+      <p class="muted small">Tiến độ tính theo số bài học đã hoàn thành.</p>
       <% var isDone = !!(enrollment && (enrollment.status === 'completed' || enrollment.progress >= 100)); %>
       <div class="enroll-actions">
         <button class="btn-primary" id="enroll-save"><%= enrollment ? 'Cập nhật' : 'Lưu khóa học' %></button>
@@ -62,23 +62,32 @@
 </article>
 
 <section class="lessons" id="bai-hoc">
-  <h2 class="section-title">🎬 Bài học video</h2>
+  <h2 class="section-title">Bài học</h2>
   <% if (lessons.length) { %>
-    <p class="muted small">Xem xong mỗi video rồi bấm "Đã xem xong" — thanh tiến độ ở trên tự cập nhật.</p>
+    <p class="muted small">Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ.</p>
     <div class="lesson-list">
+      <% const nextWritten = lessons.find(lesson => lesson.html && !lesson.done); %>
       <% lessons.forEach(function(l, i){ %>
         <div class="lesson <%= l.done ? 'done' : '' %>" data-lesson="<%= l.id %>" data-course="<%= course.item_id %>">
           <div class="lesson-head">
             <b><%= i+1 %>. <%= l.title %></b>
             <% if (user && (l.added_by === user.id || isContentAdmin)) { %><button class="lesson-del" type="button" data-lesson="<%= l.id %>" title="Xóa bài học">×</button><% } %>
           </div>
-          <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= l.youtube_id %>" title="<%= l.title %>" allowfullscreen loading="lazy"></iframe></div>
-          <button class="lesson-done btn-ghost" type="button" data-lesson="<%= l.id %>" data-done="<%= l.done %>"><%= l.done ? '✓ Đã xem xong' : 'Đánh dấu đã xem xong' %></button>
+          <% if (l.html) { %>
+            <details class="lesson-reading"<% if (nextWritten?.id === l.id) { %> open<% } %>>
+              <summary>Nội dung bài học</summary>
+              <div class="lesson-reading-body"><%- l.html %></div>
+            </details>
+          <% } %>
+          <% if (l.youtube_id) { %>
+            <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= l.youtube_id %>" title="<%= l.title %>" allowfullscreen loading="lazy"></iframe></div>
+          <% } %>
+          <button class="lesson-done btn-ghost" type="button" data-lesson="<%= l.id %>" data-done="<%= l.done %>"><%= l.done ? '✓ Đã hoàn thành' : 'Đánh dấu hoàn thành' %></button>
         </div>
       <% }); %>
     </div>
   <% } else { %>
-    <p class="muted">Chưa có bài học video nào. Dán link YouTube bên dưới để thêm.</p>
+    <p class="muted">Chưa có bài học nào. Bạn có thể đóng góp video bên dưới.</p>
   <% } %>
   <% if (user) { %>
     <form id="lesson-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="<%= isContentAdmin ? '1' : '0' %>">

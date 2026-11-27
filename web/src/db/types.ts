@@ -103,7 +103,8 @@ export interface PostRow {
 export interface LessonRow {
   id: number;
   title: string;
-  youtube_id: string;
+  youtube_id: string | null;
+  body_markdown: string | null;
   added_by: number | null;
   done: boolean;
 }

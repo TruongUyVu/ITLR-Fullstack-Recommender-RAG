@@ -96,13 +96,21 @@ pagesRouter.get("/search", async (req, res) => {
       ...base,
     });
   }
+  // Locally authored courses are stored in PostgreSQL, outside the recommender catalog.
+  const localItems = await query<Course>(
+    `SELECT * FROM courses
+      WHERE item_id < 0 AND strpos(lower(title), lower($1)) > 0
+        AND ($2 = '' OR type = $2) AND ($3 = '' OR level = $3)
+      ORDER BY item_id LIMIT 24`,
+    [q, type, level],
+  );
   try {
     const data = await recommender.search(q, type || null, minPct);
     if (level)
       data.results = data.results.filter((r) => (r.level || "").normalize("NFC") === level);
-    res.render("search", { title: `Tìm: ${q}`, data, recError: false, ...base });
+    res.render("search", { title: `Tìm: ${q}`, data, recError: false, localItems, ...base });
   } catch {
-    res.render("search", { title: `Tìm: ${q}`, data: null, recError: true, ...base });
+    res.render("search", { title: `Tìm: ${q}`, data: null, recError: true, localItems, ...base });
   }
 });
 
@@ -141,7 +149,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     [id],
   );
   const lessons = await query<LessonRow>(
-    `SELECT l.id, l.title, l.youtube_id, l.added_by,
+    `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown,
             EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
        FROM lessons l WHERE l.course_id = $1 AND l.approved ORDER BY l.id`,
     [id, req.user?.id ?? 0],
@@ -153,7 +161,10 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     enrollment,
     savedIds,
     attachments,
-    lessons,
+    lessons: lessons.map((lesson) => ({
+      ...lesson,
+      html: lesson.body_markdown ? renderMd(lesson.body_markdown) : null,
+    })),
   });
 });
 

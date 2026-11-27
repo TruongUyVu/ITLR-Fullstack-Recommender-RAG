@@ -9,7 +9,7 @@ const CSV = process.env.ITEMS_CSV || join(__dirname, "..", "..", "..", "data", "
 async function seed() {
   const client = await pool.connect();
   try {
-    const { rows } = await client.query("SELECT count(*)::int AS n FROM courses");
+    const { rows } = await client.query("SELECT count(*)::int AS n FROM courses WHERE item_id >= 0");
     const n = rows[0].n as number;
     const force = process.argv.includes("--force") || process.env.FORCE === "1";
 

@@ -649,10 +649,10 @@
       postJSON("/api/lessons/" + ld.getAttribute("data-lesson") + "/complete", { undo: done }).then(function (res) {
         if (!res.ok) { toast(res.j.error || "Lỗi", "err"); return; }
         ld.setAttribute("data-done", String(res.j.done));
-        ld.textContent = res.j.done ? "✓ Đã xem xong" : "Đánh dấu đã xem xong";
+        ld.textContent = res.j.done ? "✓ Đã hoàn thành" : "Đánh dấu hoàn thành";
         var card = ld.closest(".lesson"); if (card) card.classList.toggle("done", res.j.done);
         updateProgressBar(res.j.progress, res.j.status);
-        toast(res.j.done ? "🎉 Đã xem xong bài học · tiến độ " + res.j.progress + "%" : "Đã bỏ đánh dấu", "ok");
+        toast(res.j.done ? "Đã hoàn thành bài học · tiến độ " + res.j.progress + "%" : "Đã bỏ đánh dấu", "ok");
       });
       return;
     }
