@@ -184,6 +184,16 @@ CREATE TABLE IF NOT EXISTS lesson_progress (
   PRIMARY KEY (user_id, lesson_id)
 );
 
+CREATE TABLE IF NOT EXISTS lesson_sql_drafts (
+  user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  lesson_id     INTEGER NOT NULL REFERENCES lessons (id) ON DELETE CASCADE,
+  example_index INTEGER NOT NULL CHECK (example_index >= 0),
+  sql_text      TEXT NOT NULL CHECK (char_length(sql_text) <= 8000),
+  revision      INTEGER NOT NULL DEFAULT 1,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (user_id, lesson_id, example_index)
+);
+
 -- ── Duyệt đóng góp: admin thêm trực tiếp = approved; user đóng góp = chờ duyệt ──
 -- Khi thêm cột LẦN ĐẦU dùng DEFAULT true để grandfather dữ liệu CŨ (đã có sẵn) thành approved;
 -- ngay sau đó hạ DEFAULT về false để mọi bản ghi MỚI mặc định = chờ duyệt (fail-closed).

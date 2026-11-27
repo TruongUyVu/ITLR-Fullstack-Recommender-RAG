@@ -5,7 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
-import { getPostgreSQLLabs } from "../services/sql-lab";
+import { getPostgreSQLLabs, type SqlDraft } from "../services/sql-lab";
 
 const LEVELS = ["Cơ bản", "Trung cấp", "Nâng cao"];
 
@@ -156,6 +156,17 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     [id, req.user?.id ?? 0],
   );
   const labs = getPostgreSQLLabs(course.item_id, lessons);
+  const drafts = req.user && labs.some(Boolean)
+    ? await query<SqlDraft>(
+        `SELECT lesson_id, example_index, sql_text, revision FROM lesson_sql_drafts
+          WHERE user_id = $1 AND lesson_id = ANY($2::int[])
+          ORDER BY updated_at DESC, example_index`,
+        [req.user.id, lessons.map((lesson) => lesson.id)],
+      )
+    : [];
+  const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
+  const validDrafts = drafts.filter((draft) => labByLesson.get(draft.lesson_id)?.examples[draft.example_index]);
+  if (labs.some(Boolean)) res.set("Cache-Control", "private, no-store");
   res.render("course", {
     title: course.title,
     course,
@@ -163,10 +174,12 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     enrollment,
     savedIds,
     attachments,
+    resumeLessonId: validDrafts[0]?.lesson_id,
     lessons: lessons.map((lesson, index) => ({
       ...lesson,
       html: lesson.body_markdown ? renderMd(lesson.body_markdown) : null,
       lab: labs[index],
+      drafts: validDrafts.filter((draft) => draft.lesson_id === lesson.id),
     })),
   });
 });

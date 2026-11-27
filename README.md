@@ -302,7 +302,7 @@ npm run migrate
 npm run seed:postgresql
 ```
 
-Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Trong từng bài, bấm **Kiểm tra đáp án** để chạy cả hai truy vấn và xem dòng thiếu, thừa hoặc có giá trị khác. Mỗi lượt chạy dùng dữ liệu mẫu riêng trong trình duyệt. Nếu thực hành bằng psql hoặc pgAdmin, chạy các truy vấn trong cùng một phiên để dùng chung các bảng tạm.
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Trong từng bài, bấm **Kiểm tra đáp án** để chạy cả hai truy vấn và xem dòng thiếu, thừa hoặc có giá trị khác. Web tự lưu SQL theo tài khoản, bài học và câu mẫu đã chọn. Kết quả đúng tự ghi nhận hoàn thành để cập nhật tiến độ. Mỗi lượt chạy dùng dữ liệu mẫu riêng trong trình duyệt. Nếu thực hành bằng psql hoặc pgAdmin, chạy các truy vấn trong cùng một phiên để dùng chung các bảng tạm.
 
 ---
 

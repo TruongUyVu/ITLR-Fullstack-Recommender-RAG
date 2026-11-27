@@ -1,22 +1,27 @@
-<section class="sql-lab" aria-label="Thực hành SQL" data-examples="<%= JSON.stringify(lab.examples) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-examples="<%= JSON.stringify(lab.examples) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+  <% const selected = drafts[0]?.example_index ?? 0; %>
   <h3>Thực hành SQL</h3>
   <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
   <% if (lab.examples.length > 1) { %>
     <label for="sql-example-<%= lessonId %>">Chọn câu SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
-      <option value="0">Ví dụ trong bài</option>
+      <option value="0" <%= selected === 0 ? "selected" : "" %>>Ví dụ trong bài</option>
       <% lab.examples.slice(1).forEach((_, i) => { %>
-        <option value="<%= i + 1 %>">Bài tập<%= lab.examples.length > 2 ? ' ' + (i + 1) : '' %></option>
+        <option value="<%= i + 1 %>" <%= selected === i + 1 ? "selected" : "" %>>Bài tập<%= lab.examples.length > 2 ? ' ' + (i + 1) : '' %></option>
       <% }); %>
     </select>
   <% } %>
   <label for="sql-editor-<%= lessonId %>">Câu lệnh SQL</label>
-  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off"><%= lab.examples[0] %></textarea>
+  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off"><%= drafts[0]?.sql_text ?? lab.examples[selected] %></textarea>
   <div class="sql-lab-toolbar">
     <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
     <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
     <button class="btn-ghost" type="button" data-sql-action="answer">Chạy đáp án</button>
     <button class="btn-ghost" type="button" data-sql-action="reset">Khôi phục câu mẫu</button>
+  </div>
+  <div class="sql-lab-save-row">
+    <p class="sql-lab-save-status small muted" role="status"><%= drafts.length ? "Đã lưu SQL cho bài này." : "SQL sẽ tự lưu khi bạn chỉnh sửa." %></p>
+    <button class="btn-ghost xs" type="button" data-sql-save-retry hidden>Thử lưu lại</button>
   </div>
   <p class="sql-lab-status small" role="status"></p>
   <section class="sql-lab-feedback" aria-label="Chi tiết đối chiếu" hidden></section>

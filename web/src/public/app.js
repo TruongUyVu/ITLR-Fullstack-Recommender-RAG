@@ -597,6 +597,33 @@
     reflectComplete(pct, status);
   }
 
+  var courseProgressVersion = 0;
+  var lessonProgressVersions = new Map();
+  function showCourseProgress(result) {
+    if (result.progressVersion < courseProgressVersion) return;
+    courseProgressVersion = result.progressVersion;
+    updateProgressBar(result.progress, result.status);
+    var save = document.getElementById("enroll-save");
+    if (save) save.textContent = "Cập nhật";
+  }
+
+  function showLessonProgress(lessonId, result) {
+    if (result.progressVersion < (lessonProgressVersions.get(lessonId) || 0)) return;
+    lessonProgressVersions.set(lessonId, result.progressVersion);
+    var lesson = document.querySelector('.lesson[data-lesson="' + lessonId + '"]');
+    var button = lesson && lesson.querySelector(".lesson-done");
+    if (button) {
+      button.dataset.done = String(result.done);
+      button.textContent = result.done ? "✓ Đã hoàn thành" : "Đánh dấu hoàn thành";
+      lesson.classList.toggle("done", result.done);
+    }
+    showCourseProgress(result);
+  }
+
+  document.addEventListener("course:lesson-progress", function (event) {
+    showLessonProgress(event.detail.lessonId, event.detail.progress);
+  });
+
   document.addEventListener("click", function (e) {
     var t = e.target;
     var like = t.closest && t.closest(".like-btn");
@@ -648,10 +675,7 @@
       var done = ld.getAttribute("data-done") === "true";
       postJSON("/api/lessons/" + ld.getAttribute("data-lesson") + "/complete", { undo: done }).then(function (res) {
         if (!res.ok) { toast(res.j.error || "Lỗi", "err"); return; }
-        ld.setAttribute("data-done", String(res.j.done));
-        ld.textContent = res.j.done ? "✓ Đã hoàn thành" : "Đánh dấu hoàn thành";
-        var card = ld.closest(".lesson"); if (card) card.classList.toggle("done", res.j.done);
-        updateProgressBar(res.j.progress, res.j.status);
+        showLessonProgress(ld.dataset.lesson, res.j);
         toast(res.j.done ? "Đã hoàn thành bài học · tiến độ " + res.j.progress + "%" : "Đã bỏ đánh dấu", "ok");
       });
       return;
@@ -664,7 +688,7 @@
         .then(function (res) {
           if (!res.ok) { toast(res.j.error || "Lỗi", "err"); return; }
           var c = lDel.closest(".lesson"); if (c) c.remove();
-          updateProgressBar(res.j.progress, res.j.status); toast("Đã xóa bài học", "ok");
+          showCourseProgress(res.j); toast("Đã xóa bài học", "ok");
         });
       return;
     }

@@ -685,3 +685,11 @@ body.admin-shell::before {
 .sql-lab-difference li { font-size: .875rem; }
 .sql-lab-difference li + li { margin-top: 6px; }
 .sql-lab-difference li p { color: var(--muted); }
+
+.sql-lab-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sql-lab-save-row > [hidden] { display: none; }

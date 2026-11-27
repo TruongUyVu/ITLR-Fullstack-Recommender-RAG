@@ -1,12 +1,21 @@
-import { LessonRow } from "../db/types";
+import type { LessonRow } from "../db/types";
+
+export const POSTGRESQL_COURSE_ID = -1;
+
+export interface SqlDraft {
+  lesson_id: number;
+  example_index: number;
+  sql_text: string;
+  revision: number;
+}
 
 interface SqlLab {
   setup: string;
   examples: string[];
 }
 
-export function getPostgreSQLLabs(courseId: number, lessons: LessonRow[]): (SqlLab | null)[] {
-  if (courseId !== -1) return [];
+export function getPostgreSQLLabs(courseId: number, lessons: Pick<LessonRow, "body_markdown">[]): (SqlLab | null)[] {
+  if (courseId !== POSTGRESQL_COURSE_ID) return [];
 
   const blocks = lessons.map((lesson) =>
     Array.from(

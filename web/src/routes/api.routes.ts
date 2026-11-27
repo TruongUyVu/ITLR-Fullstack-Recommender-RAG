@@ -3,6 +3,8 @@ import { Router, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { query } from "../db/pool";
+import { withCourseProgress, setLessonCompletion, recomputeProgress } from "../services/lesson-progress";
+import { POSTGRESQL_COURSE_ID, getPostgreSQLLabs } from "../services/sql-lab";
 import { requireAuth } from "../middleware/auth";
 import { recommender } from "../services/recommender";
 import { renderMd, googleRefs } from "../services/markdown";
@@ -382,23 +384,6 @@ apiRouter.delete("/posts/:id", requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-async function recomputeProgress(userId: number, courseId: number): Promise<{ progress: number; status: string }> {
-  const [{ total }] = await query<{ total: number }>("SELECT count(*)::int AS total FROM lessons WHERE course_id = $1 AND approved", [courseId]);
-  const [{ done }] = await query<{ done: number }>(
-    `SELECT count(*)::int AS done FROM lesson_progress lp JOIN lessons l ON l.id = lp.lesson_id
-      WHERE l.course_id = $1 AND lp.user_id = $2`, [courseId, userId]
-  );
-  const progress = total > 0 ? Math.round((done / total) * 100) : 0;
-  const status = progress >= 100 && total > 0 ? "completed" : progress > 0 ? "in_progress" : "saved";
-  await query(
-    `INSERT INTO enrollments (user_id, course_id, status, progress, updated_at)
-       VALUES ($1,$2,$3,$4,now())
-     ON CONFLICT (user_id, course_id) DO UPDATE SET status = EXCLUDED.status, progress = EXCLUDED.progress, updated_at = now()`,
-    [userId, courseId, status, progress]
-  );
-  return { progress, status };
-}
-
 apiRouter.post("/courses/:id/lessons", requireAuth, async (req, res) => {
   const courseId = parseInt(req.params.id, 10);
   const { parseYouTubeId } = await import("../services/social");
@@ -422,10 +407,67 @@ apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   const rows = await query<{ course_id: number }>("SELECT course_id FROM lessons WHERE id = $1", [id]);
   if (!rows.length) return res.status(404).json({ error: "Bài học không tồn tại." });
   const undo = req.body?.undo === true || req.body?.undo === "true";
-  if (undo) await query("DELETE FROM lesson_progress WHERE user_id = $1 AND lesson_id = $2", [req.user!.id, id]);
-  else await query("INSERT INTO lesson_progress (user_id, lesson_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [req.user!.id, id]);
-  const p = await recomputeProgress(req.user!.id, rows[0].course_id);
-  res.json({ ok: true, done: !undo, ...p });
+  const courseId = rows[0].course_id;
+  const result = await withCourseProgress(req.user!.id, courseId, (client) =>
+    setLessonCompletion(client, req.user!.id, courseId, id, !undo),
+  );
+  res.json({ ok: true, ...result });
+});
+
+const sqlDraftSchema = z.object({
+  exampleIndex: z.number().int().nonnegative(),
+  sql: z.string().max(8000).refine((value) => !value.includes("\u0000")),
+  revision: z.number().int().min(0).max(2147483647),
+  complete: z.boolean().optional(),
+}).refine((draft) => !draft.complete || draft.sql.trim().length > 0);
+
+apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const input = sqlDraftSchema.safeParse(req.body);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647 || !input.success) {
+    return res.status(400).json({ error: "Bản nháp SQL không hợp lệ." });
+  }
+
+  const userId = req.user!.id;
+  const { exampleIndex, sql, revision, complete } = input.data;
+  const courseId = POSTGRESQL_COURSE_ID;
+  const result = await withCourseProgress(userId, courseId, async (client) => {
+    const { rows: lessons } = await client.query<{ id: number; body_markdown: string | null }>(
+      "SELECT id, body_markdown FROM lessons WHERE course_id = $1 AND approved ORDER BY id",
+      [courseId],
+    );
+    const lessonIndex = lessons.findIndex((lesson) => lesson.id === id);
+    const lab = getPostgreSQLLabs(courseId, lessons)[lessonIndex];
+    if (!lab?.examples[exampleIndex]) return { kind: "not-found" } as const;
+
+    const key = [userId, id, exampleIndex];
+    const { rows: [current] } = await client.query<{ revision: number; sql_text: string }>(
+      `SELECT revision, sql_text FROM lesson_sql_drafts
+        WHERE user_id = $1 AND lesson_id = $2 AND example_index = $3`, key,
+    );
+    if ((current?.revision ?? 0) !== revision && current?.sql_text !== sql) {
+      return { kind: "conflict", revision: current?.revision ?? 0 } as const;
+    }
+
+    const { rows: [saved] } = await client.query<{ revision: number }>(
+      `INSERT INTO lesson_sql_drafts (user_id, lesson_id, example_index, sql_text)
+         VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, lesson_id, example_index) DO UPDATE
+         SET revision = lesson_sql_drafts.revision + (lesson_sql_drafts.sql_text <> EXCLUDED.sql_text)::int,
+             sql_text = EXCLUDED.sql_text, updated_at = clock_timestamp()
+       RETURNING revision`,
+      [...key, sql],
+    );
+    // Checking runs in the browser. Completion is the same self-reported progress as the lesson button.
+    const progress = complete ? await setLessonCompletion(client, userId, courseId, id, true) : null;
+    return { kind: "saved", revision: saved.revision, progress } as const;
+  });
+
+  if (result.kind === "not-found") return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
+  if (result.kind === "conflict") {
+    return res.status(409).json({ error: "Bản nháp đã được sửa ở một tab khác.", revision: result.revision });
+  }
+  res.json({ revision: result.revision, progress: result.progress });
 });
 
 apiRouter.delete("/lessons/:id", requireAuth, async (req, res) => {
@@ -438,8 +480,10 @@ apiRouter.delete("/lessons/:id", requireAuth, async (req, res) => {
   if (!l) return res.status(404).json({ error: "Không tìm thấy." });
   if (l.added_by !== req.user!.id && req.user!.role !== "admin")
     return res.status(403).json({ error: "Không có quyền xóa bài học này." });
-  await query("DELETE FROM lessons WHERE id = $1", [id]);
-  const p = await recomputeProgress(req.user!.id, l.course_id);
+  const p = await withCourseProgress(req.user!.id, l.course_id, async (client) => {
+    await client.query("DELETE FROM lessons WHERE id = $1", [id]);
+    return recomputeProgress(client, req.user!.id, l.course_id);
+  });
   res.json({ ok: true, ...p });
 });
 

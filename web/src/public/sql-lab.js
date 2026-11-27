@@ -162,6 +162,7 @@
     const setup = JSON.parse(lab.dataset.setup);
     const editor = lab.querySelector(".sql-lab-editor");
     const picker = lab.querySelector(".sql-lab-example");
+    const drafts = window.createSqlLabDrafts(lab, examples, editor, picker);
     const status = lab.querySelector(".sql-lab-status");
     const feedback = lab.querySelector(".sql-lab-feedback");
     const buttons = [...lab.querySelectorAll("[data-sql-action]")];
@@ -171,7 +172,13 @@
     };
     let running = false;
 
-    const currentExample = () => examples[Number(picker?.value || 0)];
+    const currentIndex = () => Number(picker?.value || 0);
+    const currentExample = () => examples[currentIndex()];
+    lab.addEventListener("sql-lab:draft-completed", (event) => {
+      if (status.dataset.check === "correct" && event.detail.exampleIndex === currentIndex()) {
+        status.textContent = "Đúng. Kết quả khớp với đáp án. Đã hoàn thành bài này.";
+      }
+    });
     function clearCheck() {
       feedback.hidden = true;
       feedback.replaceChildren();
@@ -180,14 +187,16 @@
         status.textContent = "";
       }
     }
-    function restoreExample() {
+    function resetResults() {
       clearCheck();
-      editor.value = currentExample();
       output.run.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
       output.answer.replaceChildren(element("p", "Bấm Chạy đáp án để đối chiếu.", "muted small"));
       status.textContent = "";
     }
-    picker?.addEventListener("change", restoreExample);
+    picker?.addEventListener("change", () => {
+      drafts.select(Number(picker.value));
+      resetResults();
+    });
 
     async function run(action) {
       if (running) return;
@@ -198,6 +207,7 @@
         return;
       }
       clearCheck();
+      if (action !== "answer") void drafts.save(undefined, true);
       running = true;
       for (const button of buttons) button.disabled = true;
       if (picker) picker.disabled = true;
@@ -217,6 +227,13 @@
           renderResults(output.answer, result.expected);
           status.dataset.check = result.comparison.state;
           status.textContent = renderComparison(feedback, result);
+          if (result.comparison.state === "correct") {
+            status.textContent += " Đang lưu tiến độ…";
+            const saved = await drafts.markCorrect();
+            status.textContent = saved
+              ? "Đúng. Kết quả khớp với đáp án. Đã hoàn thành bài này."
+              : "Đúng. Tiến độ đang chờ lưu. Bạn có thể thử lưu lại.";
+          }
         } else {
           renderResults(output[action], result);
           status.textContent = result.error ? "PostgreSQL báo lỗi. Xem chi tiết bên dưới." : "Đã chạy xong.";
@@ -238,14 +255,19 @@
       button.addEventListener("click", () => {
         const action = button.dataset.sqlAction;
         if (action === "reset") {
-          restoreExample();
+          editor.value = currentExample();
+          drafts.stage();
+          resetResults();
           editor.focus();
         } else {
           void run(action);
         }
       });
     }
-    editor.addEventListener("input", clearCheck);
+    editor.addEventListener("input", () => {
+      drafts.stage();
+      clearCheck();
+    });
     editor.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
