@@ -1,0 +1,57 @@
+<%
+  const people = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm4-3.9a4 4 0 0 1 0 7.8';
+  const groups = [
+    ['Học tập', [
+      ['/', 'Tổng quan', 'm3 10 9-7 9 7v11h-6v-7H9v7H3z'],
+      ['/search', 'Khám phá', 'm16 16 5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z'],
+      ['/dashboard', 'Học tập của tôi', 'M4 3h14a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V3zm0 15a2 2 0 0 1 2-2h14'],
+      ['/chat', 'Trợ lý CNTT', 'm12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z'],
+    ]],
+    ['Kết nối', [
+      ['/blog', 'Cộng đồng', people],
+      ['/friends', 'Bạn bè', people, 'friends'],
+      ['/messages', 'Tin nhắn', 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.7-3.3A8.5 8.5 0 1 1 21 11.5z', 'messages'],
+    ]],
+  ];
+  if (user.role === 'admin' || (typeof isAdmin !== 'undefined' && isAdmin)) {
+    groups.push(['Quản trị', [['/admin', 'Quản trị', 'M12 22c5-2.5 8-6.2 8-11V5l-8-3-8 3v6c0 4.8 3 8.5 8 11zm-3-10 2 2 4-4']]]);
+  }
+%>
+<aside class="learning-sidebar" id="learning-sidebar">
+  <a class="learning-brand" href="/">
+    <span class="learning-brandmark" aria-hidden="true">&lt;/&gt;</span>
+    <span>IT Learning<small>Nền tảng học tập CNTT</small></span>
+  </a>
+  <nav class="nav-links learning-nav" aria-label="Điều hướng chính">
+    <% for (const [section, links] of groups) { %>
+      <div class="learning-nav-group">
+        <div class="learning-nav-label"><%= section %></div>
+        <% for (const [href, label, icon, badge] of links) {
+          const exact = currentPath === href;
+          const active = exact || (href !== '/' && currentPath.startsWith(href + '/')) ||
+            (href === '/search' && currentPath.startsWith('/courses/'));
+        %>
+          <a href="<%= href %>" title="<%= label %>" aria-label="<%= label %>"<% if (active) { %> aria-current="<%= exact ? 'page' : 'location' %>"<% } %><% if (badge) { %> data-nav="<%= badge %>"<% } %>>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="<%= icon %>"/></svg>
+            <span class="learning-nav-text"><%= label %></span>
+            <% if (badge) { %><span class="nav-badge" hidden>0</span><% } %>
+          </a>
+        <% } %>
+      </div>
+    <% } %>
+  </nav>
+  <div class="learning-sidebar-footer">
+    <a class="learning-account" href="/account" aria-label="Tài khoản" title="Tài khoản"<% if (currentPath === '/account') { %> aria-current="page"<% } %>>
+      <span class="learning-top-account" aria-hidden="true"><%= Array.from(user.name.trim())[0]?.toLocaleUpperCase('vi-VN') || '?' %></span>
+      <span class="learning-account-text"><strong><%= user.name %></strong><small>Tài khoản</small></span>
+    </a>
+    <form action="/logout" method="post">
+      <%- include('csrf') %>
+      <button class="btn-ghost learning-logout" type="submit" aria-label="Đăng xuất" title="Đăng xuất">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m4-12 4 4-4 4m4-4H8"/></svg>
+        <span>Đăng xuất</span>
+      </button>
+    </form>
+  </div>
+</aside>
+<button class="learning-backdrop" type="button" aria-label="Đóng menu" tabindex="-1" hidden></button>

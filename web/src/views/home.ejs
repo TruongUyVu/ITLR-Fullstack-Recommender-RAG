@@ -1,36 +1,64 @@
 <%- include('partials/header') %>
 
-<section class="hero">
-  <h1>Học CNTT đúng hướng, đúng tài nguyên</h1>
-  <p>Tìm kiếm ngữ nghĩa hơn 50.000 khóa học &amp; tài liệu, gợi ý cá nhân hóa và trợ lý AI giải đáp lộ trình học.</p>
-  <form class="hero-search" action="/search" method="get">
-    <input type="text" name="q" placeholder="Bạn muốn học gì? VD: machine learning, lập trình web, an ninh mạng..." autofocus>
-    <button class="btn-primary" type="submit">Tìm kiếm</button>
-  </form>
-  <% if (prompts && prompts.length) { %>
-    <div class="chips">
-      <% prompts.slice(0,4).forEach(function(p){ %>
-        <a class="chip" href="/search?q=<%= encodeURIComponent(p) %>"><%= p %></a>
-      <% }); %>
+<header class="learning-pagehead">
+  <h1>Chào <%= user.name %>!</h1>
+  <p>Tiếp tục học hoặc tìm nội dung phù hợp với mục tiêu của bạn.</p>
+</header>
+
+<div class="learning-overview">
+  <section class="learning-hero" aria-labelledby="learning-hero-title">
+    <div class="learning-hero-copy">
+      <span class="learning-hero-label"><span aria-hidden="true">✧</span> Trợ lý CNTT</span>
+      <h2 id="learning-hero-title">Bạn muốn học gì hôm nay?</h2>
+      <p>Hỏi về một chủ đề IT hoặc tìm khóa học để bắt đầu.</p>
+      <a class="btn-ghost" href="/chat">Hỏi trợ lý</a>
+    </div>
+    <div class="learning-hero-art" aria-hidden="true">
+      <div class="learning-hero-orbit"></div>
+      <div class="learning-hero-code">&lt;/&gt;</div>
+      <span class="learning-hero-spark">✦</span>
+    </div>
+  </section>
+
+  <section class="learning-resume">
+    <h2>Tiếp tục học</h2>
+    <% if (continueCourse) { %>
+      <div class="learning-resume-course">
+        <span class="learning-course-mark" aria-hidden="true">&lt;/&gt;</span>
+        <h3><%= continueCourse.title %></h3>
+      </div>
+      <div class="learning-resume-meta"><span>Tiến độ</span><strong><%= continueCourse.progress %>%</strong></div>
+      <progress aria-label="Tiến độ khóa học" value="<%= continueCourse.progress %>" max="100"></progress>
+      <a class="btn-primary" href="/courses/<%= continueCourse.item_id %>#bai-hoc">Học tiếp</a>
+    <% } else { %>
+      <p class="muted">Các khóa học đang học sẽ xuất hiện tại đây.</p>
+      <a class="btn-primary" href="<%= saved.length ? '/dashboard#da-luu' : '/search' %>"><%= saved.length ? 'Xem mục đã lưu' : 'Khám phá khóa học' %></a>
+    <% } %>
+  </section>
+</div>
+
+<section class="learning-section" aria-labelledby="learning-recs-title">
+  <div class="learning-section-head">
+    <div><h2 id="learning-recs-title">Dành cho bạn</h2><p>Gợi ý khóa học và tài liệu dựa trên nội dung bạn đã lưu.</p></div>
+    <a class="btn-ghost" href="/search">Khám phá tất cả</a>
+  </div>
+  <% if (categories.length) { %>
+    <div class="chips learning-topics" aria-label="Lĩnh vực phổ biến">
+      <% for (const category of categories.slice(0, 5)) { %>
+        <a class="chip" href="/search?q=<%= encodeURIComponent(category.category) %>"><%= category.category %></a>
+      <% } %>
     </div>
   <% } %>
+  <%- include('partials/recommendations', { items: forYou.slice(0, 3), recError, savedIds }) %>
 </section>
 
-<section>
-  <h2 class="section-title">Lĩnh vực phổ biến</h2>
-  <div class="cat-grid">
-    <% categories.forEach(function(c){ %>
-      <a class="cat-card" href="/search?q=<%= encodeURIComponent(c.category) %>">
-        <span class="cat-name"><%= c.category %></span>
-        <span class="cat-count"><%= c.n.toLocaleString('vi-VN') %> tài nguyên</span>
-      </a>
-    <% }); %>
+<section class="learning-section" aria-labelledby="learning-community-title">
+  <div class="learning-section-head"><h2 id="learning-community-title">Cộng đồng học tập</h2></div>
+  <div class="learning-quick-links">
+    <a href="/blog"><span aria-hidden="true">▤</span> Bảng tin</a>
+    <a href="/friends"><span aria-hidden="true">♧</span> Bạn bè</a>
+    <a href="/messages"><span aria-hidden="true">◇</span> Tin nhắn</a>
   </div>
-</section>
-
-<section class="cta-row">
-  <a class="cta" href="/chat">🤖 Hỏi trợ lý CNTT về lộ trình học</a>
-  <% if (!user) { %><a class="cta cta-alt" href="/register">✨ Tạo tài khoản để lưu khóa học &amp; nhận gợi ý</a><% } %>
 </section>
 
 <%- include('partials/footer') %>

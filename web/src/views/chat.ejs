@@ -1,13 +1,18 @@
 <%- include('partials/header') %>
 
+<header class="learning-pagehead">
+  <h1>Trợ lý CNTT</h1>
+  <p>Hỏi về một chủ đề CNTT và xem các khóa học, tài liệu liên quan.</p>
+</header>
+
 <div class="chat-shell">
-  <aside class="chat-side">
+  <aside class="chat-side" aria-label="Lịch sử hội thoại">
     <a href="/chat" class="newchat-btn">＋ Cuộc trò chuyện mới</a>
     <div class="conv-list">
       <% conversations.forEach(function(cv){ %>
         <div class="conv-item <%= activeId===cv.id ? 'active' : '' %>" data-conv="<%= cv.id %>">
           <a href="/chat?c=<%= cv.id %>" class="conv-title"><%= cv.title %></a>
-          <button class="conv-del" type="button" data-conv="<%= cv.id %>" title="Xóa cuộc trò chuyện">×</button>
+          <button class="conv-del" type="button" data-conv="<%= cv.id %>" aria-label="Xóa cuộc trò chuyện" title="Xóa cuộc trò chuyện">×</button>
         </div>
       <% }); %>
       <% if (!conversations.length) { %><p class="muted small conv-empty">Chưa có lịch sử trò chuyện.</p><% } %>
@@ -26,14 +31,7 @@
       <% } else { %>
         <div class="chat-welcome">
           <div class="cw-avatar">🤖</div>
-          <h2>IT Learning Assistant</h2>
-          <p>Trợ lý học tập CNTT thông minh — giúp bạn tìm đúng tài nguyên và đi đúng lộ trình.</p>
-          <div class="cw-feats">
-            <div class="cw-feat"><span class="cw-ic">🔍</span><div><b>Tìm kiếm</b><small>khóa học &amp; tài liệu phù hợp</small></div></div>
-            <div class="cw-feat"><span class="cw-ic">💡</span><div><b>Gợi ý</b><small>nội dung học cá nhân hóa</small></div></div>
-            <div class="cw-feat"><span class="cw-ic">🗺️</span><div><b>Lộ trình</b><small>từ cơ bản đến nâng cao</small></div></div>
-            <div class="cw-feat"><span class="cw-ic">❓</span><div><b>Giải đáp</b><small>mọi câu hỏi lĩnh vực CNTT</small></div></div>
-          </div>
+          <h2>Bạn muốn tìm hiểu chủ đề nào?</h2>
           <% if (prompts && prompts.length) { %>
             <div class="prompts">
               <% prompts.forEach(function(p){ %><button type="button" class="prompt-chip"><%= p %></button><% }); %>
@@ -44,7 +42,7 @@
     </div>
 
     <form id="chatform" class="chatbar">
-      <input id="chatinput" type="text" placeholder="Hỏi về lộ trình, khóa học, khái niệm CNTT..." autocomplete="off">
+      <input id="chatinput" type="text" aria-label="Câu hỏi cho trợ lý" placeholder="Hỏi về lộ trình, khóa học, khái niệm CNTT..." autocomplete="off">
       <button class="btn-primary" type="submit">Gửi</button>
     </form>
     <p class="muted center small">Trợ lý chỉ trả lời chủ đề CNTT. Có thể mắc lỗi — hãy kiểm tra thông tin quan trọng.</p>

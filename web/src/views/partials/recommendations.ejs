@@ -1,0 +1,11 @@
+<% if (recError) { %>
+  <div class="alert" role="status">Dịch vụ gợi ý tạm thời chưa phản hồi. <a href="/search">Bạn vẫn có thể duyệt danh mục.</a></div>
+<% } else if (!items.length) { %>
+  <div class="empty">Hãy lưu khóa học hoặc tài liệu bạn quan tâm để nhận thêm gợi ý.</div>
+<% } else { %>
+  <div class="grid learning-course-grid">
+    <% for (const item of items) { %>
+      <%- include('course-card', { it: item, isSaved: savedIds.has(item.item_id) }) %>
+    <% } %>
+  </div>
+<% } %>

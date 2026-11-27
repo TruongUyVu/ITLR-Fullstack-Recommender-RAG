@@ -7,15 +7,16 @@
   <title><%= title %> · Quản trị</title>
   <%# Bỏ preload font tách unicode-range (gây cảnh báo "preloaded but not used"). %>
   <link rel="stylesheet" href="/styles.css?v=<%= ASSET_VER %>">
+  <link rel="stylesheet" href="/learning-ui.css?v=<%= ASSET_VER %>">
 </head>
 <body class="admin-shell page-admin">
 <nav class="admin-nav">
-  <span class="admin-brand">🔧 Quản trị</span>
+  <a class="admin-brand learning-brand" href="/admin"><span class="learning-brandmark" aria-hidden="true">&lt;/&gt;</span> Quản trị</a>
   <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
-    <a href="/admin">Tổng quan</a>
-    <a href="/admin/courses">Khóa học</a>
-    <a href="/admin/docs">Tài liệu</a>
-    <a href="/admin/pending">Chờ duyệt</a>
+    <a href="/admin"<% if (path === "/admin" || path === "/admin/") { %> aria-current="page"<% } %>>Tổng quan</a>
+    <a href="/admin/courses"<% if (path.startsWith("/admin/courses")) { %> aria-current="location"<% } %>>Khóa học</a>
+    <a href="/admin/docs"<% if (path.startsWith("/admin/docs")) { %> aria-current="location"<% } %>>Tài liệu</a>
+    <a href="/admin/pending"<% if (path === "/admin/pending") { %> aria-current="page"<% } %>>Chờ duyệt</a>
     <form action="/admin/logout" method="post" class="inline" style="margin-left:auto">
       <%- include('csrf') %>
       <button class="btn-ghost xs">Thoát quản trị</button>

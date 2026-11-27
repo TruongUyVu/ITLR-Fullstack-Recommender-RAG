@@ -32,28 +32,69 @@ async function savedIdSet(userId?: number): Promise<Set<number>> {
   return new Set(rows.map((r) => r.course_id));
 }
 
-pagesRouter.get("/", async (_req, res) => {
-  const categories = await query<{ category: string; n: number }>(
-    "SELECT category, count(*)::int AS n FROM courses WHERE category IS NOT NULL GROUP BY category ORDER BY n DESC LIMIT 8",
+async function getStudy(userId: number) {
+  const saved = await query<Course & { status: string; progress: number }>(
+    `SELECT c.*, e.status, e.progress
+       FROM enrollments e JOIN courses c ON c.item_id = e.course_id
+      WHERE e.user_id = $1
+      ORDER BY e.updated_at DESC`,
+    [userId],
   );
-  let prompts: string[] = [];
+
+  let forYou: RecItem[] = [];
+  let recError = false;
   try {
-    prompts = (await recommender.suggested()).prompts;
-  } catch {}
-  res.render("home", { title: "Nền tảng học tập CNTT", categories, prompts });
+    const personas = await recommender.personas();
+    const persona = personas[0]?.uid ?? 0;
+    const interested = saved.map((c) => c.item_id);
+    forYou = (await recommender.forYou(persona, interested)).recs.slice(0, 8);
+  } catch {
+    recError = true;
+  }
+  const savedIds = new Set(saved.map((c) => c.item_id));
+  return { saved, savedIds, forYou, recError };
+}
+
+pagesRouter.get("/", requireAuth, async (req, res) => {
+  const [categories, study] = await Promise.all([
+    query<{ category: string; n: number }>(
+      "SELECT category, count(*)::int AS n FROM courses WHERE category IS NOT NULL GROUP BY category ORDER BY n DESC, category LIMIT 8",
+    ),
+    getStudy(req.user!.id),
+  ]);
+  const continueCourse = study.saved.find((course) => course.status === "in_progress");
+  res.render("home", { title: "Tổng quan", categories, continueCourse, ...study });
 });
 
 pagesRouter.get("/search", async (req, res) => {
-  const q = (req.query.q as string | undefined)?.trim() || "";
-  const type = (req.query.type as string | undefined) || "";
-  const level = ((req.query.level as string | undefined) || "").normalize("NFC");
-  let minPct = parseInt((req.query.min_pct as string) || "90", 10);
+  const param = (name: string) => {
+    const value = req.query[name];
+    return typeof value === "string" ? value.trim().normalize("NFC") : "";
+  };
+  const q = param("q");
+  const type = param("type");
+  const level = param("level");
+  let minPct = parseInt(param("min_pct") || "90", 10);
   if (Number.isNaN(minPct)) minPct = 90;
   minPct = Math.min(100, Math.max(85, minPct));
   const savedIds = await savedIdSet(req.user?.id);
   const base = { q, type, level, levels: LEVELS, minPct, savedIds };
   if (!q) {
-    return res.render("search", { title: "Tìm kiếm", data: null, recError: false, ...base });
+    const pageSize = 24;
+    const page = Math.max(1, Math.min(100000, parseInt(param("page"), 10) || 1));
+    const items = await query<Course>(
+      `SELECT * FROM courses
+        WHERE ($1 = '' OR type = $1) AND ($2 = '' OR level = $2)
+        ORDER BY item_id LIMIT $3 OFFSET $4`,
+      [type, level, pageSize + 1, (page - 1) * pageSize],
+    );
+    return res.render("search", {
+      title: "Khám phá",
+      data: null,
+      recError: false,
+      catalog: { items: items.slice(0, pageSize), page, hasNext: items.length > pageSize },
+      ...base,
+    });
   }
   try {
     const data = await recommender.search(q, type || null, minPct);
@@ -117,27 +158,8 @@ pagesRouter.get("/courses/:id", async (req, res) => {
 });
 
 pagesRouter.get("/dashboard", requireAuth, async (req, res) => {
-  const userId = req.user!.id;
-  const saved = await query<Course & { status: string; progress: number }>(
-    `SELECT c.*, e.status, e.progress
-       FROM enrollments e JOIN courses c ON c.item_id = e.course_id
-      WHERE e.user_id = $1
-      ORDER BY e.updated_at DESC`,
-    [userId],
-  );
-
-  let forYou: RecItem[] = [];
-  let recError = false;
-  try {
-    const personas = await recommender.personas();
-    const persona = personas[0]?.uid ?? 0;
-    const interested = saved.map((c) => c.item_id);
-    forYou = (await recommender.forYou(persona, interested)).recs.slice(0, 8);
-  } catch {
-    recError = true;
-  }
-  const savedIds = new Set(saved.map((c) => c.item_id));
-  res.render("dashboard", { title: "Bảng điều khiển", saved, forYou, recError, savedIds });
+  const study = await getStudy(req.user!.id);
+  res.render("dashboard", { title: "Học tập của tôi", ...study });
 });
 
 pagesRouter.get("/blog", requireAuth, async (req, res) => {

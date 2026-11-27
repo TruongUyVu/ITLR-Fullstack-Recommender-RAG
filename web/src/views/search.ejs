@@ -1,47 +1,58 @@
 <%- include('partials/header') %>
 
-<h1 class="page-title">Tìm kiếm khóa học &amp; tài liệu</h1>
+<header class="learning-pagehead">
+  <h1>Khám phá</h1>
+  <p>Tìm khóa học và tài liệu CNTT theo chủ đề, loại nội dung và cấp độ.</p>
+</header>
 
-<form class="search-bar" action="/search" method="get">
-  <input type="text" name="q" value="<%= q %>" placeholder="Nhập từ khóa CNTT...">
-  <select name="type">
-    <option value="" <%= type===''?'selected':'' %>>Mọi loại</option>
-    <option value="Khóa học" <%= type==='Khóa học'?'selected':'' %>>Khóa học</option>
-    <option value="Tài liệu" <%= type==='Tài liệu'?'selected':'' %>>Tài liệu</option>
+<form class="search-bar learning-filter" action="/search" method="get" role="search" aria-label="Lọc danh mục">
+  <input type="text" name="q" value="<%= q %>" aria-label="Từ khóa" placeholder="Ví dụ: JavaScript, SQL, Git">
+  <select name="type" aria-label="Loại nội dung">
+    <option value="" <%= type === '' ? 'selected' : '' %>>Mọi loại</option>
+    <option value="Khóa học" <%= type === 'Khóa học' ? 'selected' : '' %>>Khóa học</option>
+    <option value="Tài liệu" <%= type === 'Tài liệu' ? 'selected' : '' %>>Tài liệu</option>
   </select>
-  <select name="level">
-    <option value="" <%= level===''?'selected':'' %>>Mọi cấp độ</option>
-    <% levels.forEach(function(lv){ %>
-      <option value="<%= lv %>" <%= level===lv?'selected':'' %>><%= lv %></option>
-    <% }); %>
+  <select name="level" aria-label="Cấp độ">
+    <option value="" <%= level === '' ? 'selected' : '' %>>Mọi cấp độ</option>
+    <% for (const item of levels) { %>
+      <option value="<%= item %>" <%= level === item ? 'selected' : '' %>><%= item %></option>
+    <% } %>
   </select>
-  <button class="btn-primary" type="submit">Tìm</button>
+  <button class="btn-primary" type="submit">Tìm kiếm</button>
   <div class="sim-row">
-    <label>Mức độ tương đồng tối thiểu: <b id="simval"><%= minPct %></b>%</label>
-    <input type="range" name="min_pct" min="85" max="100" value="<%= minPct %>"
-           oninput="document.getElementById('simval').textContent=this.value">
-    <span class="muted small">Các mục thực sự liên quan luôn đạt 90–100%.</span>
+    <label for="search-similarity">Mức tương đồng tối thiểu khi có từ khóa</label>
+    <input id="search-similarity" type="range" name="min_pct" min="85" max="100" value="<%= minPct %>">
+    <output for="search-similarity" id="simval"><%= minPct %>%</output>
   </div>
 </form>
 
+<% const listing = typeof catalog !== 'undefined' ? catalog : null; %>
 <% if (recError) { %>
-  <div class="alert">Không kết nối được dịch vụ gợi ý (recommender). Hãy chắc nó đang chạy ở cổng 8000.</div>
-<% } else if (data) { %>
-  <% if (data.corrected && (data.display || data.note)) { %>
-    <p class="muted">🔎 Đang tìm theo: <b><%= data.display %></b><% if (data.note) { %> (<%= data.note %>)<% } %></p>
+  <div class="alert" role="status">Dịch vụ tìm kiếm tạm thời chưa phản hồi. <a href="/search">Duyệt danh mục</a>.</div>
+<% } else { %>
+  <% if (data?.corrected && (data.display || data.note)) { %>
+    <p class="muted">Đang tìm theo <strong><%= data.display %></strong><% if (data.note) { %> (<%= data.note %>)<% } %></p>
   <% } %>
-  <% if (!data.results.length) { %>
-    <div class="empty">Không có kết quả phù hợp cho "<%= q %>". Từ khóa có thể nằm ngoài lĩnh vực CNTT, hãy thử từ khác.</div>
+  <% const items = data ? data.results : listing?.items || []; %>
+  <% if (!items.length) { %>
+    <div class="empty">Không có nội dung phù hợp<% if (q) { %> với “<%= q %>”<% } %>. <a href="/search">Xem toàn bộ danh mục.</a></div>
   <% } else { %>
-    <p class="muted"><%= data.results.length %> kết quả</p>
-    <div class="grid">
-      <% data.results.slice(0,60).forEach(function(r){ %>
-        <%- include('partials/course-card', { it: r, isSaved: savedIds.has(r.item_id) }) %>
-      <% }); %>
+    <p class="muted"><%= data ? (items.length > 60 ? 'Hiển thị 60 trên ' : '') + items.length + ' kết quả' : 'Danh mục khóa học và tài liệu' %></p>
+    <div class="grid learning-course-grid">
+      <% for (const item of items.slice(0, 60)) { %>
+        <%- include('partials/course-card', { it: item, isSaved: savedIds.has(item.item_id) }) %>
+      <% } %>
     </div>
   <% } %>
-<% } else { %>
-  <div class="empty">Nhập từ khóa để bắt đầu tìm kiếm.</div>
+  <% if (listing && (listing.page > 1 || listing.hasNext)) {
+    const pageUrl = page => '/search?' + new URLSearchParams({ type, level, min_pct: minPct, page }).toString();
+  %>
+    <nav class="learning-pagination" aria-label="Trang danh mục">
+      <% if (listing.page > 1) { %><a class="btn-ghost" href="<%= pageUrl(listing.page - 1) %>">Trang trước</a><% } %>
+      <span class="muted" aria-current="page">Trang <%= listing.page %></span>
+      <% if (listing.hasNext) { %><a class="btn-ghost" href="<%= pageUrl(listing.page + 1) %>">Trang sau</a><% } %>
+    </nav>
+  <% } %>
 <% } %>
 
 <%- include('partials/footer') %>

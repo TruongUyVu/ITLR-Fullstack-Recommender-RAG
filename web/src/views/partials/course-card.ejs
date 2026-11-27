@@ -1,19 +1,26 @@
-<article class="card">
-  <div class="card-badges">
-    <span class="badge <%= it.type==='Tài liệu' ? 'badge-doc' : 'badge-course' %>"><%= it.type %></span>
-    <% if (it.level) { %><span class="badge badge-level"><%= it.level %></span><% } %>
-    <% if (typeof it.score !== 'undefined' && it.score != null) { %><span class="score"><%= it.score %>% phù hợp</span><% } %>
-  </div>
-  <h3 class="card-title"><a href="/courses/<%= it.item_id %>"><%= it.title %></a></h3>
-  <p class="muted"><%= it.category %></p>
-  <p class="desc"><%= (it.description || '').slice(0,140) %><%= (it.description || '').length > 140 ? '…' : '' %></p>
-  <p class="meta">👤 <%= it.instructor %> · 🌐 <%= it.platform %></p>
-  <% if (typeof user !== 'undefined' && user) { var _s = (typeof isSaved !== 'undefined') && isSaved; %>
-    <div class="card-actions-row">
-      <button type="button" class="card-save<%= _s ? ' is-saved' : '' %>" data-save="<%= it.item_id %>">
-        <%= _s ? '✓ Đã lưu' : '+ Lưu' %>
-      </button>
-      <button type="button" class="card-share" data-share-course="<%= it.item_id %>" title="Chia sẻ vào tin nhắn">✉️ Chia sẻ</button>
+<%
+  const categoryKey = (it.category || '').toLowerCase();
+  const accent = /dữ liệu|nhân tạo|database/.test(categoryKey) ? 'data' : /web|lập trình|mobile/.test(categoryKey) ? 'web' : 'tools';
+  const symbol = it.type === 'Tài liệu' ? 'DOC' : accent === 'data' ? 'DATA' : accent === 'web' ? '</>' : 'IT';
+%>
+<article class="card learning-course-card">
+  <div class="learning-course-cover learning-course-cover--<%= accent %>" aria-hidden="true"><span><%= symbol %></span></div>
+  <div class="learning-course-body">
+    <div class="card-badges">
+      <span class="badge <%= it.type === 'Tài liệu' ? 'badge-doc' : 'badge-course' %>"><%= it.type %></span>
+      <% if (it.level) { %><span class="badge badge-level"><%= it.level %></span><% } %>
+      <% if (it.score != null) { %><span class="score"><%= it.score %>% phù hợp</span><% } %>
     </div>
-  <% } %>
+    <h3 class="card-title"><a href="/courses/<%= it.item_id %>"><%= it.title %></a></h3>
+    <% if (it.category) { %><p class="muted"><%= it.category %></p><% } %>
+    <% if (it.description) { %><p class="desc"><%= it.description.slice(0, 140) %><%= it.description.length > 140 ? '…' : '' %></p><% } %>
+    <% if (it.instructor || it.platform) { %><p class="meta"><%= [it.instructor, it.platform].filter(Boolean).join(' · ') %></p><% } %>
+    <div class="card-actions-row">
+      <a class="learning-detail-link" href="/courses/<%= it.item_id %>" aria-label="Xem chi tiết <%= it.title %>">Xem chi tiết</a>
+      <% if (typeof user !== 'undefined' && user) { const saved = typeof isSaved !== 'undefined' && isSaved; %>
+        <button type="button" class="card-save<%= saved ? ' is-saved' : '' %>" data-save="<%= it.item_id %>"><%= saved ? '✓ Đã lưu' : '+ Lưu' %></button>
+        <button type="button" class="card-share" data-share-course="<%= it.item_id %>" title="Chia sẻ vào tin nhắn">Chia sẻ</button>
+      <% } %>
+    </div>
+  </div>
 </article>

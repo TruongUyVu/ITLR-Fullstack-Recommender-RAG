@@ -4,29 +4,34 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %> · IT Learning</title>
-  <%# Font Inter tách theo unicode-range -> KHÔNG preload (preload subset không khớp ký tự
-      đang hiển thị sẽ gây cảnh báo "preloaded but not used"). @font-face + font-display:swap
-      trong styles.css tự tải đúng subset cần. %>
   <link rel="stylesheet" href="/styles.css?v=<%= ASSET_VER %>">
+  <link rel="stylesheet" href="/learning-ui.css?v=<%= ASSET_VER %>">
   <script>document.documentElement.classList.add('js');</script>
 </head>
-<body class="page-<%= (typeof path!=='undefined' ? ((path.split('/')[1])||'home') : 'home') %>"<% if (user) { %> data-user-id="<%= user.id %>"<% } %>>
-<nav class="nav">
-  <a class="brand" href="/">📚 IT Learning</a>
-  <div class="nav-links">
-    <% if (user) { %>
-      <a href="/search" class="<%= (typeof path!=='undefined'&&path.startsWith('/search'))?'active':'' %>">Tìm kiếm</a>
-      <a href="/chat" class="<%= (typeof path!=='undefined'&&path.startsWith('/chat'))?'active':'' %>">Trợ lý CNTT</a>
-      <a href="/blog" class="<%= (typeof path!=='undefined'&&path.startsWith('/blog'))?'active':'' %>">Cộng đồng</a>
-      <a href="/friends" data-nav="friends" class="<%= (typeof path!=='undefined'&&path.startsWith('/friends'))?'active':'' %>">Bạn bè<span class="nav-badge" hidden>0</span></a>
-      <a href="/messages" data-nav="messages" class="<%= (typeof path!=='undefined'&&path.startsWith('/messages'))?'active':'' %>">Tin nhắn<span class="nav-badge" hidden>0</span></a>
-      <a href="/dashboard" class="<%= (typeof path!=='undefined'&&path.startsWith('/dashboard'))?'active':'' %>">Bảng điều khiển</a>
-      <a href="/account" class="nav-user <%= (typeof path!=='undefined'&&path.startsWith('/account'))?'active':'' %>">👤 <%= user.name %></a>
-      <form action="/logout" method="post" class="inline"><%- include('csrf') %><button class="btn-ghost">Đăng xuất</button></form>
-    <% } else { %>
+<% const currentPath = typeof path === 'undefined' ? '/' : path; %>
+<body class="page-<%= currentPath.split('/')[1] || 'home' %><%= user ? ' learning-app' : '' %>"<% if (user) { %> data-user-id="<%= user.id %>"<% } %>>
+<% if (user) { %>
+  <a class="learning-skip" href="#main-content">Đến nội dung chính</a>
+  <%- include('learning-nav', { currentPath }) %>
+  <div class="learning-workspace">
+    <header class="learning-topbar">
+      <button class="learning-menu-toggle btn-ghost" type="button" aria-label="Mở menu" aria-controls="learning-sidebar" aria-expanded="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <form class="learning-quick-search" action="/search" method="get" role="search" aria-label="Tìm nhanh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+        <input type="text" name="q" aria-label="Tìm khóa học, tài liệu" placeholder="Tìm khóa học, tài liệu…" required>
+        <button class="btn-ghost" type="submit">Tìm</button>
+      </form>
+      <a class="learning-top-account" href="/account" aria-label="Tài khoản"><%= Array.from(user.name.trim())[0]?.toLocaleUpperCase('vi-VN') || '?' %></a>
+    </header>
+<% } else { %>
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a class="brand" href="/" aria-label="IT Learning"><span class="learning-brandmark" aria-hidden="true">&lt;/&gt;</span> IT Learning</a>
+    <div class="nav-links">
       <a href="/login">Đăng nhập</a>
       <a href="/register" class="btn-primary-sm">Đăng ký</a>
-    <% } %>
-  </div>
-</nav>
-<main class="container">
+    </div>
+  </nav>
+<% } %>
+<main class="container" id="main-content" tabindex="-1">

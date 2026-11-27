@@ -1,45 +1,61 @@
 <%- include('partials/header') %>
 
-<h1 class="page-title">Xin chào, <%= user.name %> 👋</h1>
+<header class="learning-pagehead">
+  <h1>Học tập của tôi</h1>
+  <p>Xem nội dung đã lưu, theo dõi tiến độ và tìm nội dung học tiếp.</p>
+</header>
 
-<section>
-  <h2 class="section-title">Khóa học của bạn (<%= saved.length %>)</h2>
+<nav class="chips learning-jump" aria-label="Mục học tập">
+  <a class="chip" href="#da-luu">Đã lưu</a>
+  <a class="chip" href="#tien-do">Tiến độ</a>
+  <a class="chip" href="#goi-y">Dành cho bạn</a>
+</nav>
+
+<section id="da-luu" class="learning-section" aria-labelledby="saved-title">
+  <div class="learning-section-head"><h2 id="saved-title">Đã lưu (<%= saved.length %>)</h2></div>
   <% if (!saved.length) { %>
-    <div class="empty">Bạn chưa lưu khóa học nào. <a href="/search">Tìm kiếm</a> và bấm "Lưu khóa học" để bắt đầu.</div>
+    <div class="empty">Bạn chưa lưu nội dung nào. <a href="/search">Khám phá khóa học và tài liệu.</a></div>
   <% } else { %>
-    <div class="grid">
-      <% saved.forEach(function(c){ %>
-        <article class="card">
+    <div class="grid learning-course-grid">
+      <% for (const course of saved) { %>
+        <article class="card learning-saved-card">
           <div class="card-badges">
-            <span class="badge <%= c.type==='Tài liệu' ? 'badge-doc' : 'badge-course' %>"><%= c.type %></span>
-            <span class="badge badge-status status-<%= c.status %>">
-              <%= c.status==='completed' ? 'Hoàn thành' : c.status==='in_progress' ? 'Đang học' : 'Đã lưu' %>
-            </span>
+            <span class="badge <%= course.type === 'Tài liệu' ? 'badge-doc' : 'badge-course' %>"><%= course.type %></span>
+            <span class="badge badge-status status-<%= course.status %>"><%= course.status === 'completed' ? 'Hoàn thành' : course.status === 'in_progress' ? 'Đang học' : 'Đã lưu' %></span>
           </div>
-          <h3 class="card-title"><a href="/courses/<%= c.item_id %>"><%= c.title %></a></h3>
-          <p class="muted"><%= c.category %></p>
-          <div class="progress"><div class="progress-fill" style="width: <%= c.progress %>%"></div></div>
-          <p class="meta"><%= c.progress %>% hoàn thành</p>
-          <button type="button" class="card-del" data-remove="<%= c.item_id %>">🗑 Xóa khỏi danh sách</button>
+          <h3 class="card-title"><a href="/courses/<%= course.item_id %>"><%= course.title %></a></h3>
+          <p class="muted"><%= course.category %></p>
+          <button type="button" class="card-del" data-remove="<%= course.item_id %>">Bỏ lưu</button>
         </article>
-      <% }); %>
+      <% } %>
     </div>
   <% } %>
 </section>
 
-<section>
-  <h2 class="section-title">✨ Dành cho bạn</h2>
-  <% if (recError) { %>
-    <div class="alert">Chưa lấy được gợi ý (recommender :8000 chưa chạy?).</div>
-  <% } else if (!forYou.length) { %>
-    <div class="empty">Lưu vài khóa học để nhận gợi ý cá nhân hóa tốt hơn.</div>
+<section id="tien-do" class="learning-section" aria-labelledby="progress-title">
+  <div class="learning-section-head"><h2 id="progress-title">Tiến độ</h2></div>
+  <% const tracked = saved.filter(course => course.status !== 'saved' || course.progress > 0); %>
+  <% if (!tracked.length) { %>
+    <div class="empty">Tiến độ xuất hiện khi bạn bắt đầu học.</div>
   <% } else { %>
-    <div class="grid">
-      <% forYou.forEach(function(r){ %>
-        <%- include('partials/course-card', { it: r, isSaved: savedIds.has(r.item_id) }) %>
-      <% }); %>
+    <div class="learning-progress-list">
+      <% for (const course of tracked) { %>
+        <article class="learning-resume">
+          <div class="learning-section-head">
+            <h3><%= course.title %></h3>
+            <a class="btn-ghost" href="/courses/<%= course.item_id %>#bai-hoc"><%= course.status === 'completed' ? 'Xem lại' : 'Học tiếp' %></a>
+          </div>
+          <progress aria-label="Tiến độ <%= course.title %>" value="<%= course.progress %>" max="100"></progress>
+          <p class="muted small"><%= course.progress %>% hoàn thành</p>
+        </article>
+      <% } %>
     </div>
   <% } %>
+</section>
+
+<section id="goi-y" class="learning-section" aria-labelledby="recommended-title">
+  <div class="learning-section-head"><h2 id="recommended-title">Dành cho bạn</h2></div>
+  <%- include('partials/recommendations', { items: forYou, recError, savedIds }) %>
 </section>
 
 <%- include('partials/footer') %>

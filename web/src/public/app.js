@@ -22,6 +22,40 @@
   })();
   var PAGE = (document.body.className.match(/page-([a-z]+)/) || [])[1] || "";
 
+  var menuToggle = document.querySelector(".learning-menu-toggle");
+  if (menuToggle) {
+    var sidebar = document.getElementById("learning-sidebar");
+    var backdrop = document.querySelector(".learning-backdrop");
+    menuToggle.hidden = false;
+    function setMenu(open, restoreFocus) {
+      sidebar.classList.toggle("is-open", open);
+      backdrop.hidden = !open;
+      menuToggle.setAttribute("aria-expanded", String(open));
+      menuToggle.setAttribute("aria-label", open ? "Đóng menu" : "Mở menu");
+      if (open) sidebar.querySelector("a").focus();
+      else if (restoreFocus) menuToggle.focus();
+    }
+    menuToggle.addEventListener("click", function () { setMenu(!sidebar.classList.contains("is-open"), true); });
+    backdrop.addEventListener("click", function () { setMenu(false, true); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && sidebar.classList.contains("is-open")) setMenu(false, true);
+    });
+    document.addEventListener("focusin", function (event) {
+      if (sidebar.classList.contains("is-open") && !sidebar.contains(event.target) && event.target !== menuToggle) {
+        setMenu(false, false);
+      }
+    });
+    window.matchMedia("(max-width: 700px)").addEventListener("change", function (event) {
+      if (!event.matches) setMenu(false, false);
+    });
+  }
+
+  var similarity = document.getElementById("search-similarity");
+  if (similarity) {
+    var similarityValue = document.getElementById("simval");
+    similarity.addEventListener("input", function () { similarityValue.value = similarity.value + "%"; });
+  }
+
   function bumpNav(name) {
     var b = document.querySelector('.nav-links a[data-nav="' + name + '"] .nav-badge');
     if (!b) return;
@@ -219,6 +253,7 @@
     var card = btn.closest(".card");
     postJSON("/api/unsave", { course_id: id }).then(function (res) {
       if (res.ok) {
+        if (PAGE === "dashboard") { window.location.reload(); return; }
         if (card) { card.style.transition = "opacity .2s, transform .2s"; card.style.opacity = "0"; card.style.transform = "scale(.97)"; setTimeout(function () { card.remove(); }, 210); }
         toast("Đã xóa khỏi danh sách", "ok");
       } else toast(res.j.error || "Lỗi", "err");
@@ -239,6 +274,7 @@
     postJSON(url, body).then(function (res) {
       delete btn.dataset.busy;
       if (res.ok) {
+        if (PAGE === "dashboard") { window.location.reload(); return; }
         if (isSaved) { btn.classList.remove("is-saved"); btn.textContent = "+ Lưu"; toast("Đã bỏ lưu", "ok"); }
         else { btn.classList.add("is-saved"); btn.textContent = "✓ Đã lưu"; toast("✓ Đã lưu khóa học", "ok"); }
       } else {

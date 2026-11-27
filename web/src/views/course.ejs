@@ -3,7 +3,7 @@
 <%# Auto-duyệt đóng góp gắn theo TÀI KHOẢN (role='admin'), không theo cookie admin-passcode. %>
 <% var isContentAdmin = !!(user && user.role === 'admin'); %>
 
-<a class="back" href="javascript:history.back()">← Quay lại</a>
+<a class="back" href="/search">Khám phá</a>
 
 <article class="course-detail">
   <div class="card-badges">
@@ -61,7 +61,7 @@
   <% } %>
 </article>
 
-<section class="lessons">
+<section class="lessons" id="bai-hoc">
   <h2 class="section-title">🎬 Bài học video</h2>
   <% if (lessons.length) { %>
     <p class="muted small">Xem xong mỗi video rồi bấm "Đã xem xong" — thanh tiến độ ở trên tự cập nhật.</p>
