@@ -76,6 +76,7 @@
           <% if (l.html) { %>
             <details class="lesson-reading"<% if (nextWritten?.id === l.id) { %> open<% } %>>
               <summary>Nội dung bài học</summary>
+              <% if (l.lab) { %><%- include("partials/sql-lab", { lab: l.lab, lessonId: l.id }) %><% } %>
               <div class="lesson-reading-body"><%- l.html %></div>
             </details>
           <% } %>
@@ -143,6 +144,10 @@
       <%- include('partials/course-card', { it: r, isSaved: savedIds.has(r.item_id) }) %>
     <% }); %>
   </div>
+<% } %>
+
+<% if (lessons.some(lesson => lesson.lab)) { %>
+  <script src="/sql-lab.js?v=<%= ASSET_VER %>" defer></script>
 <% } %>
 
 <%- include('partials/footer') %>

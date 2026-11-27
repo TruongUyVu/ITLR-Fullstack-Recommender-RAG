@@ -302,7 +302,7 @@ npm run migrate
 npm run seed:postgresql
 ```
 
-Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chạy các truy vấn trong cùng một phiên psql hoặc Query Tool của pgAdmin để dùng chung các bảng tạm.
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Trong từng bài, bấm **Chạy SQL** để xem bảng kết quả và **Chạy đáp án** để đối chiếu. Mỗi lượt chạy dùng dữ liệu mẫu riêng trong trình duyệt. Nếu thực hành bằng psql hoặc pgAdmin, chạy các truy vấn trong cùng một phiên để dùng chung các bảng tạm.
 
 ---
 

@@ -576,3 +576,87 @@ body.admin-shell::before {
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
+
+.sql-lab {
+  display: grid;
+  gap: 8px;
+  margin: 0 12px 14px;
+  padding: clamp(12px, 2.3vw, 19px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg);
+}
+.sql-lab h3, .sql-lab h4, .sql-lab p { margin: 0; }
+.sql-lab label {
+  font-size: .875rem;
+  font-weight: 650;
+}
+.sql-lab .sql-lab-example { width: fit-content; max-width: 100%; }
+.sql-lab-editor {
+  width: 100%;
+  min-width: 0;
+  min-height: 9rem;
+  resize: vertical;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: .875rem/1.6 ui-monospace, Consolas, monospace;
+  tab-size: 2;
+}
+.sql-lab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.sql-lab-toolbar button:disabled {
+  cursor: wait;
+  opacity: .61;
+}
+.sql-lab-status:empty { display: none; }
+.sql-lab-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.sql-lab-results > section {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.sql-lab-results h4 { margin-bottom: 7px; font-size: .9rem; }
+.sql-lab-results .alert { padding: 8px; overflow-wrap: anywhere; }
+.sql-lab-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 6px;
+}
+.sql-lab-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: .84rem;
+}
+.sql-lab-table caption {
+  padding-bottom: 5px;
+  color: var(--muted);
+  font-size: .8rem;
+  text-align: left;
+}
+.sql-lab-table th, .sql-lab-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  min-width: 4.5ch;
+  max-width: 28ch;
+  overflow-wrap: anywhere;
+}
+.sql-lab-table th { background: var(--brand-50); }
+.sql-lab-table .sql-null { color: var(--muted); font-style: italic; }
+
+@media (max-width: 700px) {
+  .sql-lab { margin-right: 8px; margin-left: 8px; }
+  .sql-lab-results { grid-template-columns: minmax(0, 1fr); }
+}

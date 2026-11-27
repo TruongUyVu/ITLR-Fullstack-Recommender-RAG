@@ -4,7 +4,7 @@
 
 Tạo một danh mục khóa học, danh sách học viên và bảng ghi danh. Khóa chính nhận diện từng hàng. Hai khóa ngoại trong bảng ghi danh nối học viên với khóa học. Khóa chính ghép ngăn một người ghi danh hai lần vào cùng một khóa.
 
-Mở Query Tool trong pgAdmin hoặc một phiên psql. Chạy khối dưới đây một lần trong phiên đó và giữ nguyên kết nối khi làm các bài sau. Các bảng tạm chỉ tồn tại trong phiên hiện tại và biến mất khi ngắt kết nối.
+Bấm **Chạy SQL** để tạo các bảng và nạp dữ liệu ngay trong bài. Mỗi lượt chạy trong web bắt đầu từ trạng thái mẫu. Nếu dùng pgAdmin hoặc psql, hãy chạy khối dưới đây một lần rồi giữ nguyên kết nối cho các bài sau vì bảng tạm biến mất khi ngắt kết nối.
 
 ~~~sql
 CREATE TEMP TABLE lab_students (
@@ -120,10 +120,26 @@ ORDER BY c.course_id;
 
 ### Bài tập và đáp án
 
-Chỉ giữ các khóa có từ 2 lượt ghi danh. Thêm dòng sau giữa GROUP BY và ORDER BY. Kết quả gồm PostgreSQL cơ bản và SQL phân tích.
+Chỉ giữ các khóa có từ 2 lượt ghi danh. Thêm HAVING giữa GROUP BY và ORDER BY như trong truy vấn dưới đây. Kết quả gồm PostgreSQL cơ bản và SQL phân tích.
 
 ~~~sql
+SELECT
+  c.title,
+  count(e.student_id) AS enrolled,
+  count(*) FILTER (WHERE e.status = 'completed') AS completed,
+  coalesce(
+    round(
+      100.0 * count(*) FILTER (WHERE e.status = 'completed')
+      / nullif(count(e.student_id), 0),
+      1
+    ),
+    0.0
+  ) AS completion_pct
+FROM lab_courses AS c
+LEFT JOIN lab_enrollments AS e ON e.course_id = c.course_id
+GROUP BY c.course_id, c.title
 HAVING count(e.student_id) >= 2
+ORDER BY c.course_id;
 ~~~
 
 ## Bài tổng kết — cập nhật và kiểm tra giao dịch

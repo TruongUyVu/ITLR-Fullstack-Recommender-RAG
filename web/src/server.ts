@@ -20,7 +20,18 @@ app.use(securityHeaders);
 
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
-app.use(express.static(path.join(__dirname, "public"), { maxAge: env.isProd ? "7d" : "1h" }));
+const publicDirectory = path.join(__dirname, "public");
+const staticOptions = { maxAge: env.isProd ? "7d" : "1h" };
+app.get("/sql-lab-worker.js", (_req, res) => {
+  // WebAssembly compilation is allowed in this worker only.
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'",
+  );
+  res.sendFile(path.join(publicDirectory, "sql-lab-worker.js"), staticOptions);
+});
+app.use("/vendor/pglite", express.static(path.dirname(require.resolve("@electric-sql/pglite"))));
+app.use(express.static(publicDirectory, staticOptions));
 
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(express.json({ limit: "1mb" }));

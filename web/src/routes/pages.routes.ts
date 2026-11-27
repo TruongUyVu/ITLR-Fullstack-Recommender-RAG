@@ -5,6 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
+import { getPostgreSQLLabs } from "../services/sql-lab";
 
 const LEVELS = ["Cơ bản", "Trung cấp", "Nâng cao"];
 
@@ -154,6 +155,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
        FROM lessons l WHERE l.course_id = $1 AND l.approved ORDER BY l.id`,
     [id, req.user?.id ?? 0],
   );
+  const labs = getPostgreSQLLabs(course.item_id, lessons);
   res.render("course", {
     title: course.title,
     course,
@@ -161,9 +163,10 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     enrollment,
     savedIds,
     attachments,
-    lessons: lessons.map((lesson) => ({
+    lessons: lessons.map((lesson, index) => ({
       ...lesson,
       html: lesson.body_markdown ? renderMd(lesson.body_markdown) : null,
+      lab: labs[index],
     })),
   });
 });
