@@ -1,6 +1,6 @@
 <section class="sql-lab" aria-label="Thực hành SQL" data-examples="<%= JSON.stringify(lab.examples) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
   <h3>Thực hành SQL</h3>
-  <p class="muted small">Sửa câu lệnh rồi chạy để xem kết quả. Mỗi lượt bắt đầu từ dữ liệu mẫu của bài.</p>
+  <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
   <% if (lab.examples.length > 1) { %>
     <label for="sql-example-<%= lessonId %>">Chọn câu SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
@@ -13,11 +13,13 @@
   <label for="sql-editor-<%= lessonId %>">Câu lệnh SQL</label>
   <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off"><%= lab.examples[0] %></textarea>
   <div class="sql-lab-toolbar">
-    <button class="btn-primary" type="button" data-sql-action="run">Chạy SQL</button>
+    <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
+    <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
     <button class="btn-ghost" type="button" data-sql-action="answer">Chạy đáp án</button>
     <button class="btn-ghost" type="button" data-sql-action="reset">Khôi phục câu mẫu</button>
   </div>
   <p class="sql-lab-status small" role="status"></p>
+  <section class="sql-lab-feedback" aria-label="Chi tiết đối chiếu" hidden></section>
   <div class="sql-lab-results">
     <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
     <section aria-label="Kết quả đáp án"><h4>Kết quả đáp án</h4><div data-sql-output="answer"><p class="muted small">Bấm Chạy đáp án để đối chiếu.</p></div></section>
