@@ -41,7 +41,16 @@
         <% if (lesson.youtubeId) { %>
           <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= lesson.youtubeId %>" title="<%= lesson.title %>" allowfullscreen loading="lazy"></iframe></div>
         <% } %>
-        <% if (!lesson.html && !lesson.youtubeId) { %><p class="muted small">Bản nháp chưa có bài đọc hoặc video.</p><% } %>
+        <% if (lesson.sqlPrompt || lesson.sqlHints.length) { %>
+          <section class="lesson-reading lesson-reading-body">
+            <h3>Bài tập SQL</h3>
+            <% if (lesson.sqlPrompt) { %><p class="sql-exercise-prompt"><%= lesson.sqlPrompt %></p><% } %>
+            <% if (lesson.sqlHints.length) { %>
+              <details><summary>Gợi ý</summary><ol><% for (const hint of lesson.sqlHints) { %><li><%= hint %></li><% } %></ol></details>
+            <% } %>
+          </section>
+        <% } %>
+        <% if (!lesson.html && !lesson.youtubeId && !lesson.sqlPrompt && !lesson.sqlHints.length) { %><p class="muted small">Bản nháp chưa có nội dung học.</p><% } %>
       </article>
     <% } %>
   </div>

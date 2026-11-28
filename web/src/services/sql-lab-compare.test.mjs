@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareResults } from "../public/sql-lab-compare.mjs";
+import { canonicalResults, compareCanonicalResults, compareResults } from "../public/sql-lab-compare.mjs";
 
 const table = (names, rows, types = []) => ({
   fields: names.map((name, index) => ({ name, dataTypeID: types[index] ?? 25 })),
@@ -7,6 +7,16 @@ const table = (names, rows, types = []) => ({
 });
 
 describe("SQL lab result comparison", () => {
+  it("grades authored results across a JSON round trip and returns only mismatch positions", () => {
+    const roundTrip = (result) => JSON.parse(JSON.stringify(canonicalResults([result])));
+    const expected = roundTrip(table(["count", "title"], [[2n, "Private answer"]], [20, 25]));
+    const actual = roundTrip(table(["count", "title"], [["2.00", "Other"]], [1700, 25]));
+    expect(compareCanonicalResults(expected, actual)).toEqual({
+      state: "different",
+      issues: [{ index: 0, kind: "rows", missing: [], extra: [], different: [{ expected: 0, actual: 0, columns: [1] }] }],
+    });
+  });
+
   it("accepts reordered rows and equivalent numeric values with different aliases", () => {
     const expected = table(["title", "pct"], [["A", "100.0"], ["B", "0.0"]], [25, 1700]);
     const actual = table(["course", "result"], [["B", 0n], ["A", 100]], [25, 20]);

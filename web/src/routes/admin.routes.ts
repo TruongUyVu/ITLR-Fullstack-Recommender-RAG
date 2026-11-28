@@ -12,6 +12,8 @@ import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
 import { splitSqlLessonAnswer } from "../services/sql-lab";
+import { editableSqlExercise, prepareSqlExercise, splitSqlExerciseHints,
+  type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -65,7 +67,7 @@ const lessonDraftSchema = z.object({
 });
 
 type CourseDraft = z.infer<typeof courseDraftSchema>;
-type LessonDraft = z.infer<typeof lessonDraftSchema>;
+type LessonDraft = z.infer<typeof lessonDraftSchema> & { sqlExercise?: SqlExerciseDraft | null };
 
 function editorIntent(req: Request) {
   const intent = req.body?.intent;
@@ -411,6 +413,8 @@ async function renderManage(
     lessons = await query(
       `SELECT id, COALESCE(NULLIF(draft_content->>'title', ''), title) AS title, youtube_id, approved,
               publication_state, draft_content IS NOT NULL AS has_draft,
+              sql_fixture_key IS NOT NULL OR sql_exercise IS NOT NULL
+                OR jsonb_typeof(draft_content->'sqlExercise') = 'object' AS has_sql,
               body_markdown IS NOT NULL OR NULLIF(btrim(draft_content->>'markdown'), '') IS NOT NULL AS has_reading
          FROM lessons WHERE course_id = $1 ORDER BY approved DESC, sort_order NULLS LAST, id`,
       [id],
@@ -437,25 +441,36 @@ async function renderManage(
 adminRouter.get("/courses/:id", requireAdminAccess, (req, res) => renderManage(req, res, "course"));
 adminRouter.get("/docs/:id", requireAdminAccess, (req, res) => renderManage(req, res, "doc"));
 
-function readLessonForm(req: Request, publish: boolean, allowDefaultTitle = false) {
-  const values = {
+function readLessonForm(req: Request, publish: boolean, allowDefaultTitle = false, allowSql = true) {
+  const sqlText = (value: unknown) => typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
+  const sqlExercise = allowSql && req.body?.sqlEnabled === "1" ? {
+    prompt: formText(req.body.sqlPrompt),
+    setup: sqlText(req.body.sqlSetup),
+    answer: sqlText(req.body.sqlAnswer),
+    hints: sqlText(req.body.sqlHints),
+  } : null;
+  const values: LessonDraft = {
     title: formText(req.body?.title),
     markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
     url: formText(req.body?.url),
+    sqlExercise,
   };
+  const prepared = prepareSqlExercise(sqlExercise, publish, req.body?.sqlReference);
   const hasReading = values.markdown.trim().length > 0;
   const ytId = parseYouTubeId(values.url);
   const input = lessonDraftSchema.safeParse({
     ...values, title: values.title || (publish && allowDefaultTitle && ytId && !hasReading ? "Bài học video" : ""),
   });
-  if (!input.success || (publish && (!input.data.title || (values.url && !ytId) || (!hasReading && !ytId)))) {
+  if (!input.success || prepared.error ||
+      (publish && (!input.data.title || (values.url && !ytId) || (!hasReading && !ytId && !prepared.exercise)))) {
     const error = !input.success ? input.error.issues[0].message
       : !input.data.title ? "Vui lòng nhập tên bài học."
-      : values.url && !ytId ? "Link YouTube không hợp lệ." : "Nhập nội dung bài đọc hoặc link YouTube.";
+      : prepared.error || (values.url && !ytId ? "Link YouTube không hợp lệ."
+        : "Nhập bài đọc, video YouTube hoặc tạo bài tập SQL.");
     return { values, error, lesson: null };
   }
   const { title, markdown } = input.data;
-  return { values, error: "", lesson: { title, markdown: hasReading ? markdown : null, ytId } };
+  return { values, error: "", lesson: { title, markdown: hasReading ? markdown : null, ytId, exercise: prepared.exercise } };
 }
 
 adminRouter.post("/courses/:id/lessons", requireAdminAccess, async (req, res) => {
@@ -465,12 +480,12 @@ adminRouter.post("/courses/:id/lessons", requireAdminAccess, async (req, res) =>
   const publish = intent === "publish";
   const input = readLessonForm(req, publish, req.body?.intent === undefined);
   if (!input.lesson) return renderManage(req, res.status(400), "course", course, input);
-  const { title, markdown, ytId } = input.lesson;
+  const { title, markdown, ytId, exercise } = input.lesson;
   const [lesson] = await query<{ id: number }>(
-    `INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved, publication_state, draft_content)
-     VALUES ($1,$2,$3,$4,true,$5,$6) RETURNING id`,
+    `INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved, publication_state, draft_content, sql_exercise)
+     VALUES ($1,$2,$3,$4,true,$5,$6,$7) RETURNING id`,
     [course.item_id, title || "Bài học chưa đặt tên", publish ? ytId : null, publish ? markdown : null,
-      publish ? "published" : "draft", publish ? null : input.values],
+      publish ? "published" : "draft", publish ? null : input.values, exercise],
   );
   const url = "/admin/courses/" + course.item_id;
   res.redirect(303, url + (intent === "preview" ? "/lessons/" + lesson.id + "/preview" :
@@ -484,7 +499,7 @@ async function findManagedLesson(req: Request, res: Response) {
   const id = lessonIdSchema.safeParse(Number(req.params.lessonId));
   if (course && id.success) {
     const [lesson] = await query<ManagedLesson>(
-      `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content
+      `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content, sql_exercise
         FROM lessons WHERE course_id = $1 AND id = $2`,
       [course.item_id, id.data],
     );
@@ -503,12 +518,14 @@ interface ManagedLesson {
   approved: boolean;
   publication_state: PublicationState;
   draft_content: LessonDraft | null;
+  sql_exercise: PublishedSqlExercise | null;
 }
 
 function editableLesson(lesson: ManagedLesson) {
   return lesson.draft_content ?? {
     title: lesson.title, markdown: lesson.body_markdown || "",
     url: lesson.youtube_id ? "https://youtu.be/" + lesson.youtube_id : "",
+    sqlExercise: editableSqlExercise(lesson.sql_exercise),
   };
 }
 
@@ -525,17 +542,17 @@ adminRouter.post("/courses/:id/lessons/:lessonId/edit", requireAdminAccess, asyn
   const { course, lesson } = item;
   const intent = editorIntent(req);
   const publish = intent === "publish";
-  const input = readLessonForm(req, publish);
+  const input = readLessonForm(req, publish, false, !lesson.sql_fixture_key);
   if (!input.lesson) return res.status(400).render("admin-lesson-edit", {
     title: "Sửa bài học", course, lesson, values: input.values, error: input.error,
   });
-  const { title, markdown, ytId } = input.lesson;
+  const { title, markdown, ytId, exercise } = input.lesson;
   const [updated] = publish
     ? await query(
         `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true,
-                approved = true, publication_state = 'published', draft_content = NULL
+                approved = true, publication_state = 'published', draft_content = NULL, sql_exercise = $6
            WHERE course_id = $1 AND id = $2 RETURNING id`,
-        [course.item_id, lesson.id, title, markdown, ytId],
+        [course.item_id, lesson.id, title, markdown, ytId, exercise],
       )
     : await query(
         `UPDATE lessons SET draft_content = $3, admin_edited = true,
@@ -560,11 +577,14 @@ function renderContentPreview(
   const previewCourse = { ...draft, title: draft.title || "Khóa học chưa đặt tên" };
   const previewLessons = lessons.map((lesson) => {
     const values = editableLesson(lesson);
-    const reading = lesson.sql_fixture_key ? splitSqlLessonAnswer(values.markdown).lesson : values.markdown;
+    const reading = lesson.sql_fixture_key || values.sqlExercise
+      ? splitSqlLessonAnswer(values.markdown).lesson : values.markdown;
     return {
       id: lesson.id, title: values.title || "Bài học chưa đặt tên", html: renderMd(reading),
       youtubeId: parseYouTubeId(values.url), state: lesson.publication_state, approved: lesson.approved,
       hasDraft: Boolean(lesson.draft_content),
+      sqlPrompt: values.sqlExercise?.prompt,
+      sqlHints: splitSqlExerciseHints(values.sqlExercise?.hints ?? ""),
     };
   });
   res.set("Cache-Control", "private, no-store").render("admin-content-preview", {
@@ -577,7 +597,7 @@ adminRouter.get("/courses/:id/preview", requireAdminAccess, async (req, res) => 
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const lessons = await query<ManagedLesson>(
-    `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content
+    `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content, sql_exercise
        FROM lessons WHERE course_id = $1 ORDER BY sort_order NULLS LAST, id`,
     [course.item_id],
   );

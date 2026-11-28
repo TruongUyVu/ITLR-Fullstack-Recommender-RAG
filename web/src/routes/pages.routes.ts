@@ -6,6 +6,7 @@ import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
 import { getSeededSqlLab, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
+import type { PublicSqlExercise } from "../services/sql-exercise";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
 import { COURSE_LEVELS, visibleCourseRecommendations } from "../services/course-catalog";
 
@@ -168,14 +169,22 @@ pagesRouter.get("/courses/:id", async (req, res) => {
        FROM attachments WHERE course_id = $1 AND approved ORDER BY id DESC`,
     [id],
   );
-  const lessons = await query<LessonRow>(
+  const lessons = await query<LessonRow & { exercise: PublicSqlExercise | null }>(
     `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
+            CASE WHEN l.sql_exercise IS NOT NULL THEN jsonb_build_object(
+              'prompt', l.sql_exercise->'prompt', 'setup', l.sql_exercise->'setup',
+              'hints', l.sql_exercise->'hints', 'version', l.sql_exercise->'version'
+            ) END AS exercise,
             EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
        FROM lessons l WHERE l.course_id = $1 AND l.approved AND l.publication_state = 'published'
       ORDER BY l.sort_order NULLS LAST, l.id`,
     [id, req.user?.id ?? 0],
   );
-  const labs = lessons.map((lesson) => getSeededSqlLab(lesson.sql_fixture_key));
+  const labs = lessons.map(({ exercise, sql_fixture_key }) => {
+    if (exercise) return { setup: exercise.setup, starters: [""], exercise };
+    const lab = getSeededSqlLab(sql_fixture_key);
+    return lab ? { setup: lab.setup, starters: lab.starters, exercise: null } : null;
+  });
   const hasLessonStats = course.type === "Khóa học" && lessons.length > 0;
   const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
   const hasSqlLabs = sqlLessonIds.length > 0;
@@ -192,7 +201,9 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     : [[], []];
   const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
-  const validDrafts = drafts.filter((draft) => labByLesson.get(draft.lesson_id)?.examples[draft.example_index]);
+  const validDrafts = drafts.filter((draft) =>
+    labByLesson.get(draft.lesson_id)?.starters[draft.example_index] !== undefined,
+  );
   if (enrollment && (enrollment.tracked || (id < -1 && lessons.length))) {
     enrollment = summarizeLessonProgress(lessons.length, lessons.filter((lesson) => lesson.done).length);
   }

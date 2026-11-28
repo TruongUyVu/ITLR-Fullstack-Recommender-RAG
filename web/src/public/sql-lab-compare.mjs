@@ -1,4 +1,5 @@
 export const resultLimits = { tables: 10, rows: 100, columns: 30 };
+export const comparisonPayloadLimit = 160000;
 
 const numericTypes = new Set([20, 21, 23, 700, 701, 1700]);
 
@@ -23,11 +24,8 @@ function cellKey(value, type) {
   return typeof value + ":" + value;
 }
 
-function indexedRows(table) {
-  return table.rows.map((row, index) => {
-    const keys = row.map((value, column) => cellKey(value, table.fields[column].dataTypeID));
-    return { index, keys, signature: JSON.stringify(keys) };
-  });
+function indexedRows(rows) {
+  return rows.map((keys, index) => ({ index, keys, signature: JSON.stringify(keys) }));
 }
 
 function withoutExactMatches(expected, actual) {
@@ -91,26 +89,38 @@ function compareRows(expected, actual) {
   return { missing: missing.map((row) => row.index), extra: extra.map((row) => row.index), different };
 }
 
-export function compareResults(expected, actual) {
-  const oversized = (tables) => tables.length > resultLimits.tables || tables.some((table) =>
+export function canonicalResults(tables) {
+  const oversized = tables.length > resultLimits.tables || tables.some((table) =>
     table.rows.length > resultLimits.rows || table.fields.length > resultLimits.columns,
   );
-  if (oversized(expected) || oversized(actual)) return { state: "limit" };
+  if (oversized) return null;
+  return tables.map((table) => ({
+    columns: table.fields.length,
+    rows: table.rows.map((row) => row.map((value, column) => cellKey(value, table.fields[column].dataTypeID))),
+  }));
+}
 
+export function compareCanonicalResults(expected, actual) {
   const issues = [];
   for (let index = 0; index < Math.max(expected.length, actual.length); index += 1) {
     const left = expected[index];
     const right = actual[index];
     if (!left || !right) {
       issues.push({ index, kind: left ? "missing-table" : "extra-table" });
-    } else if (left.fields.length !== right.fields.length) {
-      issues.push({ index, kind: "columns", expected: left.fields.length, actual: right.fields.length });
+    } else if (left.columns !== right.columns) {
+      issues.push({ index, kind: "columns", expected: left.columns, actual: right.columns });
     } else {
-      const changes = compareRows(indexedRows(left), indexedRows(right));
+      const changes = compareRows(indexedRows(left.rows), indexedRows(right.rows));
       if (changes.missing.length || changes.extra.length || changes.different.length) {
         issues.push({ index, kind: "rows", ...changes });
       }
     }
   }
   return { state: issues.length ? "different" : "correct", issues };
+}
+
+export function compareResults(expected, actual) {
+  const left = canonicalResults(expected);
+  const right = canonicalResults(actual);
+  return left && right ? compareCanonicalResults(left, right) : { state: "limit" };
 }

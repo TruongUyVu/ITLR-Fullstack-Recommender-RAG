@@ -2,9 +2,9 @@ import path from "node:path";
 import { Router, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { query } from "../db/pool";
+import { pool, query } from "../db/pool";
 import { withCourseProgress, setLessonCompletion, recomputeProgress } from "../services/lesson-progress";
-import { POSTGRESQL_COURSE_ID, findPostgreSQLLab } from "../services/sql-lab";
+import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlLabRouter } from "./sql-lab.routes";
 import { requireAuth } from "../middleware/auth";
 import { recommender } from "../services/recommender";
@@ -441,10 +441,12 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
 
   const userId = req.user!.id;
   const { exampleIndex, sql, revision, complete } = input.data;
-  const courseId = POSTGRESQL_COURSE_ID;
+  const target = await findLessonSqlLab(pool, id);
+  if (!target) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
+  const { courseId } = target;
   const result = await withCourseProgress(userId, courseId, async (client) => {
-    const lesson = await findPostgreSQLLab(client, id);
-    if (!lesson?.lab.examples[exampleIndex]) return { kind: "not-found" } as const;
+    const lesson = await findLessonSqlLab(client, id);
+    if (lesson?.starters[exampleIndex] === undefined) return { kind: "not-found" } as const;
 
     const key = [userId, id, exampleIndex];
     const { rows: [current] } = await client.query<{ revision: number; sql_text: string }>(

@@ -33,7 +33,7 @@
   <h2 class="section-title">Thêm bài học</h2>
   <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons" method="post" aria-describedby="lesson-content-help">
     <%- include('partials/admin-lesson-fields', {
-      ...lessonForm, help: 'Khi xuất bản, bài học cần có nội dung đọc hoặc link YouTube.',
+      ...lessonForm, allowSql: true, help: 'Khi xuất bản, bài học cần có bài đọc, video YouTube hoặc bài tập SQL.',
     }) %>
   </form>
 
@@ -71,6 +71,7 @@
           <td class="muted small">
             <% if (l.has_reading) { %>Bài đọc<% } %>
             <% if (l.youtube_id) { %><%= l.has_reading ? ' · ' : '' %><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener">Video YouTube</a><% } %>
+            <% if (l.has_sql) { %><%= l.has_reading || l.youtube_id ? ' · ' : '' %> Bài tập SQL<% } %>
           </td>
           <td><%- include('partials/admin-publication-status', {
             state: l.publication_state, approved: l.approved, hasDraft: l.has_draft,

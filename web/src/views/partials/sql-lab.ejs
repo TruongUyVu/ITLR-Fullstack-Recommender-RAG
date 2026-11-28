@@ -1,13 +1,14 @@
-<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>"<% if (lab.exercise) { %> data-exercise-version="<%= lab.exercise.version %>" data-hints="<%= JSON.stringify(lab.exercise.hints) %>"<% } %>>
   <% const selected = drafts[0]?.example_index ?? 0; %>
   <h3>Thực hành SQL</h3>
+  <% if (lab.exercise) { %><p class="sql-exercise-prompt"><%= lab.exercise.prompt %></p><% } %>
   <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
-  <% if (lab.examples.length > 1) { %>
+  <% if (lab.starters.length > 1) { %>
     <label for="sql-example-<%= lessonId %>">Chọn câu SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
       <option value="0" <%= selected === 0 ? "selected" : "" %>>Ví dụ trong bài</option>
-      <% lab.examples.slice(1).forEach((_, i) => { %>
-        <option value="<%= i + 1 %>" <%= selected === i + 1 ? "selected" : "" %>>Bài tập<%= lab.examples.length > 2 ? ' ' + (i + 1) : '' %></option>
+      <% lab.starters.slice(1).forEach((_, i) => { %>
+        <option value="<%= i + 1 %>" <%= selected === i + 1 ? "selected" : "" %>>Bài tập<%= lab.starters.length > 2 ? ' ' + (i + 1) : '' %></option>
       <% }); %>
     </select>
   <% } %>

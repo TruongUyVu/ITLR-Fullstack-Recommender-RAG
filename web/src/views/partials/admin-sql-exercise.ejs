@@ -1,0 +1,28 @@
+<div class="admin-sql-exercise admin-field-wide" data-sql-author data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+  <label class="admin-sql-toggle">
+    <input type="checkbox" name="sqlEnabled" value="1"<% if (exercise) { %> checked<% } %>>
+    Thêm bài tập SQL
+  </label>
+  <fieldset class="admin-sql-fields" data-sql-fields<% if (!exercise) { %> hidden disabled<% } %>>
+    <legend>Thực hành PostgreSQL</legend>
+    <label class="admin-field-wide">Đề bài SQL
+      <textarea name="sqlPrompt" rows="3" maxlength="4000"><%= exercise?.prompt ?? '' %></textarea>
+    </label>
+    <label>Dữ liệu mẫu SQL <span class="muted small">(tùy chọn)</span>
+      <textarea class="admin-sql-code" name="sqlSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO …;"><%= exercise?.setup ?? '' %></textarea>
+    </label>
+    <label>Câu SQL đáp án
+      <textarea class="admin-sql-code" name="sqlAnswer" rows="7" maxlength="8000" spellcheck="false" placeholder="Trả kết quả bằng SELECT hoặc RETURNING"><%= exercise?.answer ?? '' %></textarea>
+    </label>
+    <label class="admin-field-wide">Gợi ý SQL
+      <textarea name="sqlHints" rows="3" maxlength="1600" aria-describedby="admin-sql-hint-help"><%= exercise?.hints ?? '' %></textarea>
+      <span class="muted small" id="admin-sql-hint-help">Tối đa 3 gợi ý, mỗi gợi ý một dòng. Sinh viên mở lần lượt khi kết quả chưa đúng.</span>
+    </label>
+    <input type="hidden" name="sqlReference">
+    <div class="admin-content-actions admin-field-wide">
+      <button class="btn-ghost" type="button" data-sql-verify>Chạy thử đáp án</button>
+      <span class="small" data-sql-author-status role="status"></span>
+    </div>
+    <div class="admin-field-wide" data-sql-author-output hidden></div>
+  </fieldset>
+</div>

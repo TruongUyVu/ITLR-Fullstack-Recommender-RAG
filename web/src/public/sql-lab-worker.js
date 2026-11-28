@@ -1,5 +1,4 @@
 import { PGlite } from "/vendor/pglite/index.js";
-import { compareResults, resultLimits } from "./sql-lab-compare.mjs";
 
 function displayValue(value, type) {
   if (value === null) return null;
@@ -31,7 +30,7 @@ async function execute(setup, sql) {
   }
 }
 
-function displayResult(result) {
+function displayResult(result, resultLimits) {
   if (result.error) return result;
   return {
     tables: result.tables.slice(0, resultLimits.tables).map((table) => ({
@@ -58,10 +57,22 @@ function referenceTables(tables) {
   }));
 }
 
-self.addEventListener("message", async ({ data: { setup, sql, answerSQL, reference } }) => {
+self.addEventListener("message", async ({ data: { setup, sql, answerSQL, reference, collect } }) => {
+  const { canonicalResults, compareResults, comparisonPayloadLimit, resultLimits } =
+    await import("./sql-lab-compare.mjs" + new URL(import.meta.url).search);
   const actual = await execute(setup, sql);
+  const display = (result) => displayResult(result, resultLimits);
+  if (collect) {
+    const comparison = actual.error ? null : canonicalResults(actual.tables);
+    self.postMessage({
+      actual: display(actual),
+      comparisonData: comparison && encodeURIComponent(JSON.stringify(comparison)).length <= comparisonPayloadLimit
+        ? comparison : null,
+    });
+    return;
+  }
   if (answerSQL === undefined && reference === undefined) {
-    self.postMessage(displayResult(actual));
+    self.postMessage(display(actual));
     return;
   }
 
@@ -69,5 +80,5 @@ self.addEventListener("message", async ({ data: { setup, sql, answerSQL, referen
   const comparison = expected.error ? { state: "answer-error" }
     : actual.error ? { state: "sql-error" }
     : compareResults(expected.tables, actual.tables);
-  self.postMessage({ actual: displayResult(actual), expected: reference === undefined ? displayResult(expected) : undefined, comparison });
+  self.postMessage({ actual: display(actual), expected: reference === undefined ? display(expected) : undefined, comparison });
 }, { once: true });

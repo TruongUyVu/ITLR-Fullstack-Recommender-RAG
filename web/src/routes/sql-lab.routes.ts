@@ -2,9 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool, query } from "../db/pool";
 import { requireAuth } from "../middleware/auth";
-import { findPostgreSQLLab } from "../services/sql-lab";
+import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
 import { getSqlLessonActivity } from "../services/lesson-progress";
+import { compareSqlExercise, sqlComparisonData, type SqlComparisonData } from "../services/sql-exercise";
 
 export const sqlLabRouter = Router();
 const lessonId = z.coerce.number().int().positive().max(2147483647);
@@ -35,7 +36,7 @@ sqlLabRouter.get("/lessons/:id/sql-attempts", requireAuth, async (req, res) => {
   const id = lessonId.safeParse(req.params.id);
   const cursor = attemptId.optional().safeParse(req.query.before);
   if (!id.success || !cursor.success) return res.status(400).json({ error: "Yêu cầu lịch sử không hợp lệ." });
-  const lab = await findPostgreSQLLab(pool, id.data);
+  const lab = await findLessonSqlLab(pool, id.data);
   if (!lab) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
 
   const rows = await query<AttemptRow>(
@@ -65,8 +66,8 @@ sqlLabRouter.put("/lessons/:id/sql-attempts/:attempt", requireAuth, async (req, 
   }
 
   const { exampleIndex: choice, sql, action, outcome, feedback, hints } = input.data;
-  const lesson = await findPostgreSQLLab(pool, id.data);
-  if (!lesson?.lab.examples[choice]) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
+  const lesson = await findLessonSqlLab(pool, id.data);
+  if (lesson?.starters[choice] === undefined) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
 
   const userId = req.user!.id;
   const [{ createdAt }] = await query<{ createdAt: Date }>(
@@ -87,10 +88,31 @@ sqlLabRouter.get("/lessons/:id/sql-reference", requireAuth, async (req, res) => 
   const choice = exampleIndex.safeParse(req.query.example);
   if (!id.success || !choice.success) return res.status(400).json({ error: "Câu thực hành không hợp lệ." });
 
-  const lesson = await findPostgreSQLLab(pool, id.data);
-  const reference = lesson?.lab.examples[choice.data] && !lesson.lab.starters[choice.data]
+  const lesson = await findLessonSqlLab(pool, id.data);
+  const reference = lesson?.fixtureKey && lesson.starters[choice.data] === ""
     ? sqlExerciseReference(lesson.fixtureKey, choice.data) : null;
   if (!reference) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
 
   res.set("Cache-Control", "private, no-store").type("json").send(await reference);
+});
+
+const sqlCheckInput = z.object({ version: z.string().uuid(), results: sqlComparisonData });
+
+sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
+  const id = lessonId.safeParse(req.params.id);
+  const input = sqlCheckInput.safeParse(req.body);
+  if (!id.success || !input.success) return res.status(400).json({ error: "Kết quả đối chiếu không hợp lệ." });
+
+  const [exercise] = await query<{ version: string; reference: SqlComparisonData }>(
+    `SELECT l.sql_exercise->>'version' AS version, l.sql_exercise->'reference' AS reference
+       FROM lessons l JOIN courses c ON c.item_id = l.course_id
+      WHERE l.id = $1 AND l.approved AND l.sql_exercise IS NOT NULL
+        AND l.publication_state = 'published' AND c.publication_state = 'published'`,
+    [id.data],
+  );
+  if (!exercise) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
+  if (exercise.version !== input.data.version) {
+    return res.status(409).json({ error: "Bài tập đã được cập nhật. Tải lại trang để kiểm tra với dữ liệu mới." });
+  }
+  res.set("Cache-Control", "private, no-store").json(await compareSqlExercise(exercise.reference, input.data.results));
 });

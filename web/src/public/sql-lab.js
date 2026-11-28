@@ -1,84 +1,9 @@
 import { sqlHintSteps } from "./sql-lab-hints.mjs";
+const { element, renderResults, runSqlWorker } = await import("./sql-lab-ui.mjs" + new URL(import.meta.url).search);
 const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(import.meta.url).search);
 
 (function () {
   "use strict";
-
-  function element(tag, text, className) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-  }
-
-  function runSQL(workerUrl, setup, sql, answerSQL, reference) {
-    return new Promise((resolve, reject) => {
-      const worker = new Worker(workerUrl, { type: "module" });
-      const timer = window.setTimeout(() => {
-        finish(reject, new Error("Quá thời gian chạy. Thử câu lệnh nhỏ hơn hoặc thêm LIMIT."));
-      }, answerSQL === undefined ? 20000 : 35000);
-      function finish(callback, value) {
-        window.clearTimeout(timer);
-        worker.terminate();
-        callback(value);
-      }
-      worker.addEventListener("message", (event) => finish(resolve, event.data), { once: true });
-      worker.addEventListener("error", () => {
-        finish(reject, new Error("Chưa tải được PostgreSQL trong trình duyệt. Hãy thử chạy lại."));
-      }, { once: true });
-      worker.postMessage({ setup, sql, answerSQL, reference });
-    });
-  }
-
-  function renderResults(output, result) {
-    output.replaceChildren();
-    if (result.error) {
-      output.append(element("p", result.error + (result.code ? " (SQLSTATE " + result.code + ")" : ""), "alert"));
-      return;
-    }
-
-    for (const [index, item] of result.tables.entries()) {
-      const frame = element("div", undefined, "sql-lab-table");
-      const table = element("table");
-      const count = item.rowCount > item.rows.length
-        ? item.rows.length + " / " + item.rowCount + " dòng"
-        : item.rowCount + " dòng";
-      const prefix = result.tableCount > 1 ? "Bảng " + (index + 1) + " · " : "";
-      const suffix = item.fieldCount > item.fields.length ? " · " + item.fields.length + " / " + item.fieldCount + " cột" : "";
-      table.createCaption().textContent = prefix + count + suffix;
-
-      const heading = table.createTHead().insertRow();
-      for (const name of item.fields) {
-        const th = element("th", name);
-        th.scope = "col";
-        heading.append(th);
-      }
-      const body = table.createTBody();
-      for (const values of item.rows) {
-        const row = body.insertRow();
-        for (const value of values) {
-          const cell = row.insertCell();
-          cell.textContent = value === null ? "NULL" : value;
-          if (value === null) cell.classList.add("sql-null");
-        }
-      }
-      if (!item.rows.length) {
-        const cell = body.insertRow().insertCell();
-        cell.colSpan = item.fields.length;
-        cell.textContent = "Không có dòng nào.";
-      }
-      frame.append(table);
-      output.append(frame);
-    }
-    if (result.affectedRows) {
-      output.append(element("p", "Câu lệnh tác động đến " + result.affectedRows + " dòng.", "small muted"));
-    } else if (!result.tables.length) {
-      output.append(element("p", "Câu lệnh đã chạy. Không có bảng kết quả.", "small muted"));
-    }
-    if (result.tableCount > result.tables.length) {
-      output.append(element("p", "Hiển thị " + result.tables.length + " / " + result.tableCount + " bảng.", "small muted"));
-    }
-  }
 
   const sqlTypeNames = new Map([
     [16, "boolean"], [20, "bigint"], [21, "smallint"], [23, "integer"], [25, "text"],
@@ -172,6 +97,8 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
   for (const lab of document.querySelectorAll(".sql-lab")) {
     const starters = JSON.parse(lab.dataset.starters);
     const setup = JSON.parse(lab.dataset.setup);
+    const exerciseVersion = lab.dataset.exerciseVersion;
+    const authoredHints = JSON.parse(lab.dataset.hints || "[]");
     const editor = lab.querySelector(".sql-lab-editor");
     const picker = lab.querySelector(".sql-lab-example");
     const drafts = window.createSqlLabDrafts(lab, starters, editor, picker);
@@ -219,6 +146,22 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       return reference;
     }
 
+    async function checkAuthoredExercise(sql) {
+      const { actual, comparisonData } = await runSqlWorker(lab.dataset.worker, { setup, sql, collect: true });
+      if (actual.error) return { actual, comparison: { state: "sql-error" } };
+      if (!comparisonData) return { actual, comparison: { state: "limit" } };
+      const csrf = document.cookie.match(/(?:^|;\s*)csrf=([a-f0-9]+)/)?.[1] || "";
+      const response = await fetch("/api/lessons/" + lab.dataset.lessonId + "/sql-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ version: exerciseVersion, results: comparisonData }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const comparison = await response.json();
+      if (!response.ok) throw new Error(comparison.error || "Chưa kiểm tra được bài tập SQL.");
+      return { actual, comparison };
+    }
+
     function recordAttempt(action, outcome, sql, detail = "") {
       if (action === "answer") return;
       activeAttempt = history.record({
@@ -242,7 +185,8 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
     }
 
     function offerHints(result, sql) {
-      hintSteps = sqlHintSteps({ ...result, sql });
+      const incorrect = result.actual.error || ["different", "limit"].includes(result.comparison?.state);
+      hintSteps = authoredHints.length && incorrect ? authoredHints : sqlHintSteps({ ...result, sql });
       hintButton.hidden = !hintSteps.length;
     }
 
@@ -315,8 +259,13 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
         target.replaceChildren();
       }
       try {
-        const reference = checking && !workedExample() ? await referenceForExercise() : undefined;
-        const result = await runSQL(lab.dataset.worker, setup, sql, checking ? workedExample() || undefined : undefined, reference);
+        const result = checking && exerciseVersion
+          ? await checkAuthoredExercise(sql)
+          : await runSqlWorker(lab.dataset.worker, {
+              setup, sql,
+              answerSQL: checking ? workedExample() || undefined : undefined,
+              reference: checking && !workedExample() ? await referenceForExercise() : undefined,
+            });
         if (checking) {
           renderResults(output.run, result.actual);
           lastCheck = workedExample() ? result : null;

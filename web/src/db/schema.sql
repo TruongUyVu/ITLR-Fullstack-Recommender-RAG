@@ -178,16 +178,19 @@ ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAU
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS draft_content JSONB;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sql_exercise JSONB;
 ALTER TABLE lessons ALTER COLUMN youtube_id DROP NOT NULL;
 DO $lesson_schema$
 BEGIN
   ALTER TABLE lessons DROP CONSTRAINT IF EXISTS lessons_has_content;
+  ALTER TABLE lessons DROP CONSTRAINT IF EXISTS lessons_publication_has_content;
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'lessons_publication_has_content' AND conrelid = 'lessons'::regclass
+    WHERE conname = 'lessons_publication_has_learning_content' AND conrelid = 'lessons'::regclass
   ) THEN
-    ALTER TABLE lessons ADD CONSTRAINT lessons_publication_has_content
-      CHECK (publication_state = 'draft' OR youtube_id IS NOT NULL OR NULLIF(btrim(body_markdown), '') IS NOT NULL);
+    ALTER TABLE lessons ADD CONSTRAINT lessons_publication_has_learning_content
+      CHECK (publication_state = 'draft' OR youtube_id IS NOT NULL
+        OR NULLIF(btrim(body_markdown), '') IS NOT NULL OR sql_exercise IS NOT NULL);
   END IF;
 END $lesson_schema$;
 CREATE INDEX IF NOT EXISTS idx_lessons_course ON lessons (course_id, id);
