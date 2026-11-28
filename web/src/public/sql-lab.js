@@ -1,4 +1,5 @@
 import { sqlHintSteps } from "./sql-lab-hints.mjs";
+import { createSqlHistory } from "./sql-lab-history.mjs";
 
 (function () {
   "use strict";
@@ -10,7 +11,7 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     return node;
   }
 
-  function runSQL(workerUrl, setup, sql, answerSQL) {
+  function runSQL(workerUrl, setup, sql, answerSQL, reference) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(workerUrl, { type: "module" });
       const timer = window.setTimeout(() => {
@@ -25,7 +26,7 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
       worker.addEventListener("error", () => {
         finish(reject, new Error("Chưa tải được PostgreSQL trong trình duyệt. Hãy thử chạy lại."));
       }, { once: true });
-      worker.postMessage({ setup, sql, answerSQL });
+      worker.postMessage({ setup, sql, answerSQL, reference });
     });
   }
 
@@ -116,7 +117,7 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     for (const issue of comparison.issues) {
       const number = issue.index + 1;
       const actualTable = actual.tables[issue.index];
-      const expectedTable = expected.tables[issue.index];
+      const expectedTable = expected?.tables[issue.index];
       if (issue.kind === "missing-table") {
         const detail = revealAnswer ? " (" + expectedTable.rowCount + " dòng trong đáp án)" : "";
         feedback.append(element("p", "Thiếu bảng " + number + detail + "."));
@@ -169,7 +170,6 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
   }
 
   for (const lab of document.querySelectorAll(".sql-lab")) {
-    const examples = JSON.parse(lab.dataset.examples);
     const starters = JSON.parse(lab.dataset.starters);
     const setup = JSON.parse(lab.dataset.setup);
     const editor = lab.querySelector(".sql-lab-editor");
@@ -181,6 +181,8 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     const hints = lab.querySelector(".sql-lab-hints");
     const hintList = hints.querySelector("ol");
     const answerPanel = lab.querySelector("[data-sql-answer]");
+    const answerButton = lab.querySelector('[data-sql-action="answer"]');
+    const resetButton = lab.querySelector('[data-sql-action="reset"]');
     const buttons = [...lab.querySelectorAll("[data-sql-action]")];
     const output = {
       run: lab.querySelector('[data-sql-output="run"]'),
@@ -189,9 +191,40 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     let running = false;
     let lastCheck = null;
     let hintSteps = [];
+    let activeAttempt = null;
+    const references = new Map();
 
     const currentIndex = () => Number(picker?.value || 0);
-    const currentExample = () => examples[currentIndex()];
+    const workedExample = () => starters[currentIndex()];
+    const labels = picker ? [...picker.options].map((option) => option.textContent.trim())
+      : [workedExample() ? "Ví dụ trong bài" : "Bài tập"];
+    const history = createSqlHistory(lab, labels, (attempt) => {
+      if (running || !Object.hasOwn(starters, attempt.exampleIndex)) return;
+      if (picker) picker.value = String(attempt.exampleIndex);
+      drafts.select(attempt.exampleIndex);
+      editor.value = attempt.sql;
+      drafts.stage();
+      resetResults();
+      editor.focus();
+    });
+
+    async function referenceForExercise() {
+      const index = currentIndex();
+      if (references.has(index)) return references.get(index);
+      const url = "/api/lessons/" + lab.dataset.lessonId + "/sql-reference?example=" + index;
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      if (!response.ok) throw new Error("Chưa tải được dữ liệu để kiểm tra bài tập. Hãy thử lại.");
+      const reference = await response.json();
+      references.set(index, reference);
+      return reference;
+    }
+
+    function recordAttempt(action, outcome, sql, detail = "") {
+      if (action === "answer") return;
+      activeAttempt = history.record({
+        action, outcome, sql, exampleIndex: currentIndex(), feedback: detail.slice(0, 2800),
+      });
+    }
     lab.addEventListener("sql-lab:draft-completed", (event) => {
       if (status.dataset.check === "correct" && event.detail.exampleIndex === currentIndex()) {
         status.textContent = "Đúng. Kết quả khớp với đáp án. Đã hoàn thành bài này.";
@@ -199,6 +232,7 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     });
     function resetHints() {
       hintSteps = [];
+      activeAttempt = null;
       hintList.replaceChildren();
       hints.hidden = true;
       hintButton.hidden = true;
@@ -218,14 +252,15 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
       hints.hidden = false;
       hintButton.setAttribute("aria-expanded", "true");
       hintList.append(element("li", step));
+      if (activeAttempt) history.addHint(activeAttempt, step);
       hintButton.disabled = hintList.children.length === hintSteps.length;
       hintButton.textContent = hintButton.disabled ? "Đã xem hết gợi ý" : "Gợi ý tiếp";
     });
 
     function clearCheck() {
       lastCheck = null;
-      answerPanel.hidden = true;
-      output.answer.replaceChildren();
+      if (answerPanel) answerPanel.hidden = true;
+      output.answer?.replaceChildren();
       feedback.hidden = true;
       feedback.replaceChildren();
       if (status.dataset.check) {
@@ -236,6 +271,8 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     function resetResults() {
       clearCheck();
       resetHints();
+      if (answerButton) answerButton.hidden = !workedExample();
+      resetButton.textContent = workedExample() ? "Khôi phục câu mẫu" : "Làm lại từ đầu";
       output.run.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
       status.textContent = "";
     }
@@ -245,8 +282,8 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
     });
 
     async function run(action) {
-      if (running) return;
-      if (action === "answer" && lastCheck && !lastCheck.expected.error) {
+      if (running || (action === "answer" && !workedExample())) return;
+      if (action === "answer" && lastCheck?.expected && !lastCheck.expected.error) {
         answerPanel.hidden = false;
         renderResults(output.answer, lastCheck.expected);
         if (lastCheck.comparison.state === "different") {
@@ -255,7 +292,7 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
         }
         return;
       }
-      const sql = (action === "answer" ? currentExample() : editor.value).trim();
+      const sql = (action === "answer" ? workedExample() : editor.value).trim();
       if (!sql) {
         status.textContent = "Nhập câu lệnh SQL trước khi chạy.";
         editor.focus();
@@ -278,13 +315,19 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
         target.replaceChildren();
       }
       try {
-        const result = await runSQL(lab.dataset.worker, setup, sql, checking ? currentExample() : undefined);
+        const reference = checking && !workedExample() ? await referenceForExercise() : undefined;
+        const result = await runSQL(lab.dataset.worker, setup, sql, checking ? workedExample() || undefined : undefined, reference);
         if (checking) {
           renderResults(output.run, result.actual);
-          lastCheck = result;
+          lastCheck = workedExample() ? result : null;
           offerHints({ actual: result.actual, comparison: result.comparison }, sql);
           status.dataset.check = result.comparison.state;
           status.textContent = renderComparison(feedback, result);
+          const outcome = result.comparison.state === "answer-error" ? "unavailable" : result.comparison.state;
+          const detail = result.actual.error
+            ? output.run.textContent
+            : outcome === "different" ? feedback.innerText : status.textContent;
+          recordAttempt(action, outcome, sql, detail);
           if (result.comparison.state === "correct") {
             status.textContent += " Đang lưu tiến độ…";
             const saved = await drafts.markCorrect();
@@ -294,11 +337,15 @@ import { sqlHintSteps } from "./sql-lab-hints.mjs";
           }
         } else {
           renderResults(output[action], result);
-          if (action === "run" && result.error) offerHints({ actual: result }, sql);
+          if (action === "run") {
+            if (result.error) offerHints({ actual: result }, sql);
+            recordAttempt(action, result.error ? "sql-error" : "ran", sql, result.error ? output.run.textContent : "");
+          }
           status.textContent = result.error ? "PostgreSQL báo lỗi. Xem chi tiết bên dưới." : "Đã chạy xong.";
         }
       } catch (error) {
         renderResults(targets[0], { error: error.message });
+        recordAttempt(action, "unavailable", sql, error.message);
         status.textContent = checking ? "Chưa kiểm tra được. Xem chi tiết bên dưới." : "Chưa chạy được câu lệnh. Xem chi tiết bên dưới.";
       } finally {
         for (const target of targets) target.removeAttribute("aria-busy");

@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
 
 export const POSTGRESQL_COURSE_ID = -1;
@@ -49,4 +50,20 @@ export function getPostgreSQLLabs(courseId: number, lessons: Pick<LessonRow, "bo
       starters: items.map(({ sql, solved }) => solved ? "" : sql),
     };
   });
+}
+
+export function parseSqlCourseFixture(content: string) {
+  return Array.from(content.matchAll(/^## (.+)\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm),
+    ([, heading, body]) => ({ title: heading.trim(), body_markdown: body.trim() }),
+  );
+}
+
+export async function findPostgreSQLLab(client: Pick<PoolClient, "query">, lessonId: number) {
+  const { rows } = await client.query<{ id: number; title: string; body_markdown: string | null }>(
+    "SELECT id, title, body_markdown FROM lessons WHERE course_id = $1 AND approved ORDER BY id",
+    [POSTGRESQL_COURSE_ID],
+  );
+  const index = rows.findIndex((lesson) => lesson.id === lessonId);
+  const lab = getPostgreSQLLabs(POSTGRESQL_COURSE_ID, rows)[index];
+  return lab ? { lab, title: rows[index].title } : null;
 }

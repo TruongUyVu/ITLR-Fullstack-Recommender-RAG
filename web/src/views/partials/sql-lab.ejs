@@ -1,4 +1,4 @@
-<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-examples="<%= JSON.stringify(lab.examples) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
   <% const selected = drafts[0]?.example_index ?? 0; %>
   <h3>Thực hành SQL</h3>
   <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
@@ -17,8 +17,8 @@
     <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
     <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
     <button class="btn-ghost" type="button" data-sql-hint aria-expanded="false" aria-controls="sql-hints-<%= lessonId %>" hidden>Gợi ý</button>
-    <button class="btn-ghost" type="button" data-sql-action="answer">Chạy đáp án</button>
-    <button class="btn-ghost" type="button" data-sql-action="reset">Khôi phục câu mẫu</button>
+    <% if (lab.starters.some(Boolean)) { %><button class="btn-ghost" type="button" data-sql-action="answer"<% if (!lab.starters[selected]) { %> hidden<% } %>>Chạy đáp án</button><% } %>
+    <button class="btn-ghost" type="button" data-sql-action="reset"> <%= lab.starters[selected] ? "Khôi phục câu mẫu" : "Làm lại từ đầu" %></button>
   </div>
   <div class="sql-lab-save-row">
     <p class="sql-lab-save-status small muted" role="status"><%= drafts.length ? "Đã lưu SQL cho bài này." : "SQL sẽ tự lưu khi bạn chỉnh sửa." %></p>
@@ -32,7 +32,16 @@
   </section>
   <div class="sql-lab-results">
     <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
-    <section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section>
+    <% if (lab.starters.some(Boolean)) { %><section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section><% } %>
   </div>
+  <details class="sql-lab-history">
+    <summary>Lịch sử làm bài</summary>
+    <div class="sql-history-body">
+      <p class="sql-history-status small muted" role="status"></p>
+      <div class="sql-history-entries"></div>
+      <button type="button" class="btn-ghost xs" data-history-more hidden>Xem thêm</button>
+      <button type="button" class="btn-ghost xs" data-history-retry hidden>Thử lại</button>
+    </div>
+  </details>
   <noscript><p class="small">Bật JavaScript để chạy SQL trong bài.</p></noscript>
 </section>

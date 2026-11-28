@@ -178,11 +178,10 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     lessons: lessons.map((lesson, index) => {
       const lab = labs[index];
       const markdown = lesson.body_markdown || "";
-      const content = lab ? splitSqlLessonAnswer(markdown) : { lesson: markdown, answer: "" };
+      const content = lab ? splitSqlLessonAnswer(markdown).lesson : markdown;
       return {
         ...lesson,
-        html: content.lesson ? renderMd(content.lesson) : null,
-        answerHtml: content.answer ? renderMd(content.answer) : null,
+        html: content ? renderMd(content) : null,
         lab,
         drafts: validDrafts.filter((draft) => draft.lesson_id === lesson.id),
       };

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pool } from "./pool";
+import { parseSqlCourseFixture } from "../services/sql-lab";
 
 // The generated catalog and admin uploads use positive IDs.
 const courseId = -1;
@@ -9,10 +10,7 @@ const title = "PostgreSQL thực hành: Quản lý ghi danh khóa học";
 
 async function seedPostgreSQL() {
   const content = readFileSync(join(__dirname, "fixtures", "postgresql-course.md"), "utf8");
-  const lessons = Array.from(content.matchAll(/^## (.+)\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm), ([, heading, body]) => ({
-    title: heading.trim(),
-    markdown: body.trim(),
-  }));
+  const lessons = parseSqlCourseFixture(content).map(({ title, body_markdown }) => ({ title, markdown: body_markdown }));
   if (!lessons.length || lessons.some((lesson) => !lesson.markdown)) {
     throw new Error("Nội dung khóa PostgreSQL chưa đầy đủ.");
   }

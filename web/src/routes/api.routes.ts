@@ -4,7 +4,8 @@ import multer from "multer";
 import { z } from "zod";
 import { query } from "../db/pool";
 import { withCourseProgress, setLessonCompletion, recomputeProgress } from "../services/lesson-progress";
-import { POSTGRESQL_COURSE_ID, getPostgreSQLLabs } from "../services/sql-lab";
+import { POSTGRESQL_COURSE_ID, findPostgreSQLLab } from "../services/sql-lab";
+import { sqlLabRouter } from "./sql-lab.routes";
 import { requireAuth } from "../middleware/auth";
 import { recommender } from "../services/recommender";
 import { renderMd, googleRefs } from "../services/markdown";
@@ -13,6 +14,7 @@ import { addClient, broadcast, sendToUser, isOnline } from "../services/realtime
 import { acceptedFriendIds } from "../services/social";
 
 export const apiRouter = Router();
+apiRouter.use(sqlLabRouter);
 
 apiRouter.get("/realtime", requireAuth, async (req, res) => {
   res.status(200).set({
@@ -432,13 +434,8 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
   const { exampleIndex, sql, revision, complete } = input.data;
   const courseId = POSTGRESQL_COURSE_ID;
   const result = await withCourseProgress(userId, courseId, async (client) => {
-    const { rows: lessons } = await client.query<{ id: number; body_markdown: string | null }>(
-      "SELECT id, body_markdown FROM lessons WHERE course_id = $1 AND approved ORDER BY id",
-      [courseId],
-    );
-    const lessonIndex = lessons.findIndex((lesson) => lesson.id === id);
-    const lab = getPostgreSQLLabs(courseId, lessons)[lessonIndex];
-    if (!lab?.examples[exampleIndex]) return { kind: "not-found" } as const;
+    const lesson = await findPostgreSQLLab(client, id);
+    if (!lesson?.lab.examples[exampleIndex]) return { kind: "not-found" } as const;
 
     const key = [userId, id, exampleIndex];
     const { rows: [current] } = await client.query<{ revision: number; sql_text: string }>(

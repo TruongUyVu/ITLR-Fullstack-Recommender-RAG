@@ -51,6 +51,8 @@ Kết quả dự kiến là **5 lượt ghi danh**.
 
 Cột nào cho phép một học viên học nhiều khóa, nhưng ngăn ghi danh lại cùng một khóa?
 
+Quan sát cách hai trường nhận diện một lượt ghi danh khi được dùng cùng nhau.
+
 ### Đáp án
 
 Khóa chính gồm cặp **student_id, course_id**. Thử lý giải vì sao đặt khóa chính chỉ trên student_id sẽ chặn lượt ghi danh thứ hai của An.
@@ -79,6 +81,8 @@ ORDER BY c.course_id, s.student_id;
 ### Bài tập
 
 Tìm học viên chưa đăng ký khóa nào.
+
+Bắt đầu từ danh sách học viên. Xem phép nối nào có thể giữ cả những học viên chưa có hàng tương ứng ở bảng ghi danh.
 
 ### Đáp án
 
@@ -130,6 +134,8 @@ ORDER BY c.course_id;
 
 Chỉ giữ các khóa có từ 2 lượt ghi danh.
 
+Xác định tổng lượt ghi danh của từng khóa trước khi lọc theo ngưỡng.
+
 ### Đáp án
 
 Thêm HAVING giữa GROUP BY và ORDER BY như trong truy vấn dưới đây. Kết quả gồm PostgreSQL cơ bản và SQL phân tích.
@@ -159,6 +165,10 @@ ORDER BY c.course_id;
 ### Yêu cầu
 
 An vừa hoàn thành **SQL phân tích**. Cập nhật đúng một lượt ghi danh, kiểm tra trạng thái mới, rồi hoàn tác để có thể chạy lại bài.
+
+Trả về ba bảng theo thứ tự: lượt ghi danh vừa cập nhật (ID học viên, ID khóa, trạng thái), tổng số lượt hoàn thành của khóa, và trạng thái của lượt ghi danh sau khi hoàn tác.
+
+Tách kiểm tra thành hai thời điểm, khi thay đổi còn hiệu lực trong giao dịch và sau khi hoàn tác.
 
 ### Đáp án
 

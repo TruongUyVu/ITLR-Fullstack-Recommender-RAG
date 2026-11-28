@@ -48,16 +48,26 @@ function displayResult(result) {
   };
 }
 
-self.addEventListener("message", async ({ data: { setup, sql, answerSQL } }) => {
+function referenceTables(tables) {
+  const dateTypes = new Set([1082, 1114, 1184]);
+  return tables.map(({ fields, rows }) => ({
+    fields,
+    rows: rows.map((row) => row.map((value, index) =>
+      value !== null && dateTypes.has(fields[index].dataTypeID) ? new Date(value) : value,
+    )),
+  }));
+}
+
+self.addEventListener("message", async ({ data: { setup, sql, answerSQL, reference } }) => {
   const actual = await execute(setup, sql);
-  if (answerSQL === undefined) {
+  if (answerSQL === undefined && reference === undefined) {
     self.postMessage(displayResult(actual));
     return;
   }
 
-  const expected = await execute(setup, answerSQL);
+  const expected = reference === undefined ? await execute(setup, answerSQL) : { tables: referenceTables(reference) };
   const comparison = expected.error ? { state: "answer-error" }
     : actual.error ? { state: "sql-error" }
     : compareResults(expected.tables, actual.tables);
-  self.postMessage({ actual: displayResult(actual), expected: displayResult(expected), comparison });
+  self.postMessage({ actual: displayResult(actual), expected: reference === undefined ? displayResult(expected) : undefined, comparison });
 }, { once: true });

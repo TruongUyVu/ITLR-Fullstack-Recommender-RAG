@@ -78,12 +78,6 @@
               <summary>Nội dung bài học</summary>
               <% if (l.lab) { %><%- include("partials/sql-lab", { lab: l.lab, lessonId: l.id, drafts: l.drafts }) %><% } %>
               <div class="lesson-reading-body"><%- l.html %></div>
-              <% if (l.answerHtml) { %>
-                <details class="lesson-reading sql-written-answer">
-                  <summary>Xem lời giải trong bài</summary>
-                  <div class="lesson-reading-body"><%- l.answerHtml %></div>
-                </details>
-              <% } %>
             </details>
           <% } %>
           <% if (l.youtube_id) { %>

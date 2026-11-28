@@ -194,6 +194,22 @@ CREATE TABLE IF NOT EXISTS lesson_sql_drafts (
   PRIMARY KEY (user_id, lesson_id, example_index)
 );
 
+CREATE TABLE IF NOT EXISTS lesson_sql_attempts (
+  user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  lesson_id     INTEGER NOT NULL REFERENCES lessons (id) ON DELETE CASCADE,
+  attempt_id    UUID NOT NULL,
+  example_index INTEGER NOT NULL CHECK (example_index >= 0),
+  sql_text      TEXT NOT NULL CHECK (char_length(sql_text) <= 8000),
+  action        TEXT NOT NULL CHECK (action IN ('run', 'check')),
+  outcome       TEXT NOT NULL CHECK (outcome IN ('ran', 'correct', 'different', 'sql-error', 'limit', 'unavailable')),
+  feedback      TEXT NOT NULL,
+  hints         TEXT[] NOT NULL DEFAULT '{}',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (user_id, lesson_id, attempt_id)
+);
+CREATE INDEX IF NOT EXISTS idx_lesson_sql_attempts_recent
+  ON lesson_sql_attempts (user_id, lesson_id, created_at DESC, attempt_id DESC);
+
 -- ── Duyệt đóng góp: admin thêm trực tiếp = approved; user đóng góp = chờ duyệt ──
 -- Khi thêm cột LẦN ĐẦU dùng DEFAULT true để grandfather dữ liệu CŨ (đã có sẵn) thành approved;
 -- ngay sau đó hạ DEFAULT về false để mọi bản ghi MỚI mặc định = chờ duyệt (fail-closed).

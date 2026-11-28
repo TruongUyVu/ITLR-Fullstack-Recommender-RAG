@@ -710,3 +710,20 @@ body.admin-shell::before {
 .sql-lab-hints li { font-size: .875rem; }
 .sql-lab-hints li + li { margin-top: 6px; }
 .sql-written-answer { margin: 0 12px 13px; }
+
+.sql-lab-history {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.sql-lab-history summary { padding: 9px 11px; cursor: pointer; font-weight: 650; }
+.sql-history-body { padding: 0 10px 10px; }
+.sql-history-body > [hidden], .sql-lab-results > [hidden] { display: none; }
+.sql-history-entries > details { border-top: 1px solid var(--line); }
+.sql-history-entries summary { font-size: .875rem; }
+.sql-history-item { display: grid; gap: 8px; padding: 0 11px 11px; min-width: 0; font-size: .875rem; }
+.sql-history-item pre { margin: 0; max-width: 100%; overflow: auto; padding: 8px; border-radius: var(--r-sm); background: var(--bg); }
+.sql-history-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-history-item ol { padding-left: 1.25em; margin: 0; }
+.sql-history-item button { justify-self: start; }
+.sql-lab-results:has(> section:only-child) { grid-template-columns: minmax(0, 1fr); }
