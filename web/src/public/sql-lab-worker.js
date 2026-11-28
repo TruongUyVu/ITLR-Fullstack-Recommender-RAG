@@ -25,7 +25,7 @@ async function execute(setup, sql) {
         .reduce((total, result) => total + (result.affectedRows || 0), 0),
     };
   } catch (error) {
-    return { error: String(error?.message || error).slice(0, 800), code: error?.code };
+    return { error: String(error?.message || error).slice(0, 800), code: error?.code, position: Number(error?.position) || undefined };
   } finally {
     if (db) await db.close().catch(() => {});
   }

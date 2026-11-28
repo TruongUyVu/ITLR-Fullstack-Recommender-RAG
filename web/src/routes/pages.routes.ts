@@ -5,7 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
-import { getPostgreSQLLabs, type SqlDraft } from "../services/sql-lab";
+import { getPostgreSQLLabs, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 
 const LEVELS = ["Cơ bản", "Trung cấp", "Nâng cao"];
 
@@ -175,12 +175,18 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     savedIds,
     attachments,
     resumeLessonId: validDrafts[0]?.lesson_id,
-    lessons: lessons.map((lesson, index) => ({
-      ...lesson,
-      html: lesson.body_markdown ? renderMd(lesson.body_markdown) : null,
-      lab: labs[index],
-      drafts: validDrafts.filter((draft) => draft.lesson_id === lesson.id),
-    })),
+    lessons: lessons.map((lesson, index) => {
+      const lab = labs[index];
+      const markdown = lesson.body_markdown || "";
+      const content = lab ? splitSqlLessonAnswer(markdown) : { lesson: markdown, answer: "" };
+      return {
+        ...lesson,
+        html: content.lesson ? renderMd(content.lesson) : null,
+        answerHtml: content.answer ? renderMd(content.answer) : null,
+        lab,
+        drafts: validDrafts.filter((draft) => draft.lesson_id === lesson.id),
+      };
+    }),
   });
 });
 

@@ -1,4 +1,4 @@
-<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-examples="<%= JSON.stringify(lab.examples) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-examples="<%= JSON.stringify(lab.examples) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
   <% const selected = drafts[0]?.example_index ?? 0; %>
   <h3>Thực hành SQL</h3>
   <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
@@ -12,10 +12,11 @@
     </select>
   <% } %>
   <label for="sql-editor-<%= lessonId %>">Câu lệnh SQL</label>
-  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off"><%= drafts[0]?.sql_text ?? lab.examples[selected] %></textarea>
+  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Nhập câu SQL của bạn…"><%= drafts[0]?.sql_text ?? lab.starters[selected] %></textarea>
   <div class="sql-lab-toolbar">
     <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
     <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
+    <button class="btn-ghost" type="button" data-sql-hint aria-expanded="false" aria-controls="sql-hints-<%= lessonId %>" hidden>Gợi ý</button>
     <button class="btn-ghost" type="button" data-sql-action="answer">Chạy đáp án</button>
     <button class="btn-ghost" type="button" data-sql-action="reset">Khôi phục câu mẫu</button>
   </div>
@@ -25,9 +26,13 @@
   </div>
   <p class="sql-lab-status small" role="status"></p>
   <section class="sql-lab-feedback" aria-label="Chi tiết đối chiếu" hidden></section>
+  <section id="sql-hints-<%= lessonId %>" class="sql-lab-hints" aria-label="Gợi ý từ lần chạy gần nhất" aria-live="polite" hidden>
+    <h4>Gợi ý từ lần chạy gần nhất</h4>
+    <ol></ol>
+  </section>
   <div class="sql-lab-results">
     <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
-    <section aria-label="Kết quả đáp án"><h4>Kết quả đáp án</h4><div data-sql-output="answer"><p class="muted small">Bấm Chạy đáp án để đối chiếu.</p></div></section>
+    <section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section>
   </div>
   <noscript><p class="small">Bật JavaScript để chạy SQL trong bài.</p></noscript>
 </section>

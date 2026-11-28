@@ -47,9 +47,13 @@ SELECT count(*) AS enrollments FROM lab_enrollments;
 
 Kết quả dự kiến là **5 lượt ghi danh**.
 
-### Bài tập và đáp án
+### Bài tập
 
-Cột nào cho phép một học viên học nhiều khóa, nhưng ngăn ghi danh lại cùng một khóa? Khóa chính gồm cặp **student_id, course_id**. Thử lý giải vì sao đặt khóa chính chỉ trên student_id sẽ chặn lượt ghi danh thứ hai của An.
+Cột nào cho phép một học viên học nhiều khóa, nhưng ngăn ghi danh lại cùng một khóa?
+
+### Đáp án
+
+Khóa chính gồm cặp **student_id, course_id**. Thử lý giải vì sao đặt khóa chính chỉ trên student_id sẽ chặn lượt ghi danh thứ hai của An.
 
 ## Lọc dữ liệu và kết hợp bảng
 
@@ -72,9 +76,13 @@ ORDER BY c.course_id, s.student_id;
 | Bình | PostgreSQL cơ bản | 2026-11-02 |
 | Bình | SQL phân tích | 2026-11-04 |
 
-### Bài tập và đáp án
+### Bài tập
 
-Tìm học viên chưa đăng ký khóa nào. LEFT JOIN giữ lại hàng của học viên dù bảng ghi danh chưa có hàng tương ứng.
+Tìm học viên chưa đăng ký khóa nào.
+
+### Đáp án
+
+LEFT JOIN giữ lại hàng của học viên dù bảng ghi danh chưa có hàng tương ứng.
 
 ~~~sql
 SELECT s.full_name
@@ -118,9 +126,13 @@ ORDER BY c.course_id;
 | Python cho dữ liệu | 1 | 0 | 0,0 |
 | Git thực hành | 0 | 0 | 0,0 |
 
-### Bài tập và đáp án
+### Bài tập
 
-Chỉ giữ các khóa có từ 2 lượt ghi danh. Thêm HAVING giữa GROUP BY và ORDER BY như trong truy vấn dưới đây. Kết quả gồm PostgreSQL cơ bản và SQL phân tích.
+Chỉ giữ các khóa có từ 2 lượt ghi danh.
+
+### Đáp án
+
+Thêm HAVING giữa GROUP BY và ORDER BY như trong truy vấn dưới đây. Kết quả gồm PostgreSQL cơ bản và SQL phân tích.
 
 ~~~sql
 SELECT
@@ -146,7 +158,7 @@ ORDER BY c.course_id;
 
 ### Yêu cầu
 
-An vừa hoàn thành **SQL phân tích**. Cập nhật đúng một lượt ghi danh, kiểm tra trạng thái mới, rồi hoàn tác để có thể chạy lại bài. Báo cáo nếu lưu thay đổi sẽ tăng tỷ lệ hoàn thành khóa này từ 50% lên 100%.
+An vừa hoàn thành **SQL phân tích**. Cập nhật đúng một lượt ghi danh, kiểm tra trạng thái mới, rồi hoàn tác để có thể chạy lại bài.
 
 ### Đáp án
 

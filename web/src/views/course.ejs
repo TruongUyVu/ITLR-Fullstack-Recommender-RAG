@@ -78,6 +78,12 @@
               <summary>Nội dung bài học</summary>
               <% if (l.lab) { %><%- include("partials/sql-lab", { lab: l.lab, lessonId: l.id, drafts: l.drafts }) %><% } %>
               <div class="lesson-reading-body"><%- l.html %></div>
+              <% if (l.answerHtml) { %>
+                <details class="lesson-reading sql-written-answer">
+                  <summary>Xem lời giải trong bài</summary>
+                  <div class="lesson-reading-body"><%- l.answerHtml %></div>
+                </details>
+              <% } %>
             </details>
           <% } %>
           <% if (l.youtube_id) { %>
@@ -148,7 +154,7 @@
 
 <% if (lessons.some(lesson => lesson.lab)) { %>
   <script src="/sql-lab-drafts.js?v=<%= ASSET_VER %>" defer></script>
-  <script src="/sql-lab.js?v=<%= ASSET_VER %>" defer></script>
+  <script type="module" src="/sql-lab.js?v=<%= ASSET_VER %>"></script>
 <% } %>
 
 <%- include('partials/footer') %>

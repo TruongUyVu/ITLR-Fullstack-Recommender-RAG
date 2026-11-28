@@ -1,3 +1,5 @@
+import { sqlHintSteps } from "./sql-lab-hints.mjs";
+
 (function () {
   "use strict";
 
@@ -96,11 +98,12 @@
 
   function appendRowIssue(list, label, text) {
     const item = element("li");
-    item.append(element("strong", label), element("p", text));
+    item.append(element("strong", label));
+    if (text) item.append(element("p", text));
     list.append(item);
   }
 
-  function renderComparison(feedback, { actual, expected, comparison }) {
+  function renderComparison(feedback, { actual, expected, comparison }, revealAnswer = false) {
     switch (comparison.state) {
       case "correct": return "Đúng. Kết quả khớp với đáp án.";
       case "sql-error": return "Chưa đúng. PostgreSQL báo lỗi trong câu lệnh của bạn.";
@@ -115,7 +118,8 @@
       const actualTable = actual.tables[issue.index];
       const expectedTable = expected.tables[issue.index];
       if (issue.kind === "missing-table") {
-        feedback.append(element("p", "Thiếu bảng " + number + " (" + expectedTable.rowCount + " dòng trong đáp án)."));
+        const detail = revealAnswer ? " (" + expectedTable.rowCount + " dòng trong đáp án)" : "";
+        feedback.append(element("p", "Thiếu bảng " + number + detail + "."));
         continue;
       }
       if (issue.kind === "extra-table") {
@@ -132,12 +136,19 @@
         " · Thừa " + issue.extra.length + " · Khác " + issue.different.length));
       const list = element("ul");
       for (const row of issue.missing) {
-        appendRowIssue(list, "Thiếu dòng " + (row + 1) + " của đáp án", describeRow(expectedTable, row));
+        appendRowIssue(list, "Thiếu dòng " + (row + 1) + " của đáp án",
+          revealAnswer ? describeRow(expectedTable, row) : undefined);
       }
       for (const row of issue.extra) {
         appendRowIssue(list, "Thừa dòng " + (row + 1) + " trong kết quả của bạn", describeRow(actualTable, row));
       }
       for (const change of issue.different) {
+        if (!revealAnswer) {
+          const columns = change.columns.map((column) => actualTable.fields[column]);
+          appendRowIssue(list, "Khác ở dòng " + (change.actual + 1) + " trong kết quả của bạn",
+            (columns.length === 1 ? "Kiểm tra cột " : "Kiểm tra các cột ") + columns.join(", ") + ".");
+          continue;
+        }
         const cells = change.columns.map((column) => {
           const obtained = diffValue(actualTable.rows[change.actual][column]);
           const wanted = diffValue(expectedTable.rows[change.expected][column]);
@@ -151,7 +162,7 @@
         appendRowIssue(list, "Khác ở dòng " + (change.actual + 1) + " của bạn và dòng " +
           (change.expected + 1) + " trong đáp án", cells.join(" · "));
       }
-      section.append(list);
+      if (list.childElementCount) section.append(list);
       feedback.append(section);
     }
     return "Chưa đúng. Xem các điểm khác bên dưới.";
@@ -159,18 +170,25 @@
 
   for (const lab of document.querySelectorAll(".sql-lab")) {
     const examples = JSON.parse(lab.dataset.examples);
+    const starters = JSON.parse(lab.dataset.starters);
     const setup = JSON.parse(lab.dataset.setup);
     const editor = lab.querySelector(".sql-lab-editor");
     const picker = lab.querySelector(".sql-lab-example");
-    const drafts = window.createSqlLabDrafts(lab, examples, editor, picker);
+    const drafts = window.createSqlLabDrafts(lab, starters, editor, picker);
     const status = lab.querySelector(".sql-lab-status");
     const feedback = lab.querySelector(".sql-lab-feedback");
+    const hintButton = lab.querySelector("[data-sql-hint]");
+    const hints = lab.querySelector(".sql-lab-hints");
+    const hintList = hints.querySelector("ol");
+    const answerPanel = lab.querySelector("[data-sql-answer]");
     const buttons = [...lab.querySelectorAll("[data-sql-action]")];
     const output = {
       run: lab.querySelector('[data-sql-output="run"]'),
       answer: lab.querySelector('[data-sql-output="answer"]'),
     };
     let running = false;
+    let lastCheck = null;
+    let hintSteps = [];
 
     const currentIndex = () => Number(picker?.value || 0);
     const currentExample = () => examples[currentIndex()];
@@ -179,7 +197,35 @@
         status.textContent = "Đúng. Kết quả khớp với đáp án. Đã hoàn thành bài này.";
       }
     });
+    function resetHints() {
+      hintSteps = [];
+      hintList.replaceChildren();
+      hints.hidden = true;
+      hintButton.hidden = true;
+      hintButton.setAttribute("aria-expanded", "false");
+      hintButton.disabled = false;
+      hintButton.textContent = "Gợi ý";
+    }
+
+    function offerHints(result, sql) {
+      hintSteps = sqlHintSteps({ ...result, sql });
+      hintButton.hidden = !hintSteps.length;
+    }
+
+    hintButton.addEventListener("click", () => {
+      const step = hintSteps[hintList.children.length];
+      if (!step) return;
+      hints.hidden = false;
+      hintButton.setAttribute("aria-expanded", "true");
+      hintList.append(element("li", step));
+      hintButton.disabled = hintList.children.length === hintSteps.length;
+      hintButton.textContent = hintButton.disabled ? "Đã xem hết gợi ý" : "Gợi ý tiếp";
+    });
+
     function clearCheck() {
+      lastCheck = null;
+      answerPanel.hidden = true;
+      output.answer.replaceChildren();
       feedback.hidden = true;
       feedback.replaceChildren();
       if (status.dataset.check) {
@@ -189,8 +235,8 @@
     }
     function resetResults() {
       clearCheck();
+      resetHints();
       output.run.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
-      output.answer.replaceChildren(element("p", "Bấm Chạy đáp án để đối chiếu.", "muted small"));
       status.textContent = "";
     }
     picker?.addEventListener("change", () => {
@@ -200,6 +246,15 @@
 
     async function run(action) {
       if (running) return;
+      if (action === "answer" && lastCheck && !lastCheck.expected.error) {
+        answerPanel.hidden = false;
+        renderResults(output.answer, lastCheck.expected);
+        if (lastCheck.comparison.state === "different") {
+          feedback.replaceChildren();
+          renderComparison(feedback, lastCheck, true);
+        }
+        return;
+      }
       const sql = (action === "answer" ? currentExample() : editor.value).trim();
       if (!sql) {
         status.textContent = "Nhập câu lệnh SQL trước khi chạy.";
@@ -207,13 +262,15 @@
         return;
       }
       clearCheck();
+      resetHints();
+      if (action === "answer") answerPanel.hidden = false;
       if (action !== "answer") void drafts.save(undefined, true);
       running = true;
       for (const button of buttons) button.disabled = true;
       if (picker) picker.disabled = true;
       editor.readOnly = true;
       const checking = action === "check";
-      const targets = checking ? [output.run, output.answer] : [output[action]];
+      const targets = [output[checking ? "run" : action]];
       status.textContent = checking ? "Đang kiểm tra đáp án…"
         : action === "answer" ? "Đang chạy đáp án…" : "Đang chạy câu lệnh…";
       for (const target of targets) {
@@ -224,7 +281,8 @@
         const result = await runSQL(lab.dataset.worker, setup, sql, checking ? currentExample() : undefined);
         if (checking) {
           renderResults(output.run, result.actual);
-          renderResults(output.answer, result.expected);
+          lastCheck = result;
+          offerHints({ actual: result.actual, comparison: result.comparison }, sql);
           status.dataset.check = result.comparison.state;
           status.textContent = renderComparison(feedback, result);
           if (result.comparison.state === "correct") {
@@ -236,11 +294,11 @@
           }
         } else {
           renderResults(output[action], result);
+          if (action === "run" && result.error) offerHints({ actual: result }, sql);
           status.textContent = result.error ? "PostgreSQL báo lỗi. Xem chi tiết bên dưới." : "Đã chạy xong.";
         }
       } catch (error) {
         renderResults(targets[0], { error: error.message });
-        if (checking) output.answer.append(element("p", "Chưa lấy được kết quả đáp án.", "muted small"));
         status.textContent = checking ? "Chưa kiểm tra được. Xem chi tiết bên dưới." : "Chưa chạy được câu lệnh. Xem chi tiết bên dưới.";
       } finally {
         for (const target of targets) target.removeAttribute("aria-busy");
@@ -255,7 +313,7 @@
       button.addEventListener("click", () => {
         const action = button.dataset.sqlAction;
         if (action === "reset") {
-          editor.value = currentExample();
+          editor.value = starters[currentIndex()];
           drafts.stage();
           resetResults();
           editor.focus();

@@ -693,3 +693,20 @@ body.admin-shell::before {
   gap: 8px;
 }
 .sql-lab-save-row > [hidden] { display: none; }
+
+.sql-lab-toolbar > [hidden],
+.sql-lab-results > [hidden],
+.sql-lab-hints[hidden] { display: none; }
+.sql-lab-results:has(> [data-sql-answer][hidden]) { grid-template-columns: minmax(0, 1fr); }
+.sql-lab-hints {
+  padding: 11px 13px;
+  border: 1px solid #d9e8f4;
+  border-radius: var(--r-sm);
+  background: #f0f7fd;
+  color: #18364e;
+}
+.sql-lab-hints > h4 { color: inherit; }
+.sql-lab-hints ol { margin: 0; padding-left: 1.4em; }
+.sql-lab-hints li { font-size: .875rem; }
+.sql-lab-hints li + li { margin-top: 6px; }
+.sql-written-answer { margin: 0 12px 13px; }
