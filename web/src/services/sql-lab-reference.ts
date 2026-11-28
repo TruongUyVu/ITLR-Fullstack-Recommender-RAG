@@ -1,26 +1,15 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { getPostgreSQLLabs, parseSqlCourseFixture, POSTGRESQL_COURSE_ID } from "./sql-lab";
+import { getSeededSqlLab } from "./sql-lab";
 
 const references = new Map<string, Promise<string>>();
 let queue: Promise<unknown> = Promise.resolve();
 
-function readFixture() {
-  const content = readFileSync(join(__dirname, "../db/fixtures/postgresql-course.md"), "utf8");
-  const lessons = parseSqlCourseFixture(content);
-  const labs = getPostgreSQLLabs(POSTGRESQL_COURSE_ID, lessons);
-  return new Map(lessons.map((lesson, i) => [lesson.title, labs[i]]));
-}
-
-let trustedLabs: ReturnType<typeof readFixture> | undefined;
-
-export function sqlExerciseReference(title: string, example: number) {
-  const lab = (trustedLabs ??= readFixture()).get(title);
+export function sqlExerciseReference(fixtureKey: string, example: number) {
+  const lab = getSeededSqlLab(fixtureKey);
   const sql = lab?.examples[example];
   if (!lab || !sql || lab.starters[example]) return null;
 
-  const key = JSON.stringify([title, example]);
+  const key = JSON.stringify([fixtureKey, example]);
   const cached = references.get(key);
   if (cached) return cached;
 

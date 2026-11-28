@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
 
@@ -58,12 +60,24 @@ export function parseSqlCourseFixture(content: string) {
   );
 }
 
+let seededLabs: Map<string, SqlLab | null> | undefined;
+
+export function getSeededSqlLab(key: string | null | undefined) {
+  if (!key) return null;
+  if (!seededLabs) {
+    const content = readFileSync(join(__dirname, "../db/fixtures/postgresql-course.md"), "utf8");
+    const lessons = parseSqlCourseFixture(content);
+    const labs = getPostgreSQLLabs(POSTGRESQL_COURSE_ID, lessons);
+    seededLabs = new Map(lessons.map((lesson, index) => [lesson.title, labs[index]]));
+  }
+  return seededLabs.get(key) ?? null;
+}
+
 export async function findPostgreSQLLab(client: Pick<PoolClient, "query">, lessonId: number) {
-  const { rows } = await client.query<{ id: number; title: string; body_markdown: string | null }>(
-    "SELECT id, title, body_markdown FROM lessons WHERE course_id = $1 AND approved ORDER BY id",
-    [POSTGRESQL_COURSE_ID],
+  const { rows: [lesson] } = await client.query<{ sql_fixture_key: string }>(
+    "SELECT sql_fixture_key FROM lessons WHERE course_id = $1 AND id = $2 AND approved AND sql_fixture_key IS NOT NULL",
+    [POSTGRESQL_COURSE_ID, lessonId],
   );
-  const index = rows.findIndex((lesson) => lesson.id === lessonId);
-  const lab = getPostgreSQLLabs(POSTGRESQL_COURSE_ID, rows)[index];
-  return lab ? { lab, title: rows[index].title } : null;
+  const lab = getSeededSqlLab(lesson?.sql_fixture_key);
+  return lab ? { lab, fixtureKey: lesson.sql_fixture_key } : null;
 }

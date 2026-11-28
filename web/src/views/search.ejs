@@ -29,7 +29,7 @@
 <% const local = typeof localItems !== 'undefined' ? localItems : []; %>
 <% if (local.length) { %>
   <section class="learning-section" aria-labelledby="local-courses-title">
-    <div class="learning-section-head"><h2 id="local-courses-title">Khóa học thực hành</h2></div>
+    <div class="learning-section-head"><h2 id="local-courses-title">Khóa học trên IT Learning</h2></div>
     <div class="grid learning-course-grid">
       <% for (const item of local) { %>
         <%- include('partials/course-card', { it: item, isSaved: savedIds.has(item.item_id) }) %>

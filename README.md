@@ -288,6 +288,8 @@ công khai, không cần xin ai.
 
 Đăng nhập ở `/admin/login`, mở **Khóa học** rồi chọn **Tạo khóa học**. Sau khi tạo, dùng **Đăng bài học** để thêm bài đọc Markdown, video YouTube hoặc cả hai. Khóa học xuất hiện trong **Khám phá**. Sinh viên dùng **Tiến độ khóa học** để xem các bài đã xong và mở bài còn lại. Với bản cài chạy trực tiếp, chạy `npm run migrate` trong thư mục `web` trước khi dùng chức năng tạo khóa.
 
+Trong trang quản lý khóa học, chọn **Sửa thông tin khóa học** hoặc **Sửa bài**. Kéo tay nắm ở cột **Thứ tự** hoặc dùng nút lên xuống, rồi bấm **Lưu thứ tự**. Các thay đổi giữ nguyên tiến độ đã lưu theo từng bài.
+
 ### Khóa mẫu PostgreSQL
 
 Khóa **PostgreSQL thực hành: Quản lý ghi danh khóa học** có 4 bài đọc với dữ liệu mẫu, câu SQL, bài tập, đáp án và kết quả dự kiến. Học viên có thể đánh dấu từng bài để lưu tiến độ.

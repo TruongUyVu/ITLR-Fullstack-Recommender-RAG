@@ -1,0 +1,13 @@
+<%- include('csrf') %>
+<% if (error) { %><p class="alert admin-field-wide" role="alert"><%= error %></p><% } %>
+<p class="muted small admin-field-wide" id="lesson-content-help"><%= help %></p>
+<label>Tên bài học
+  <input type="text" name="title" maxlength="200" value="<%= values.title %>" required>
+</label>
+<label>Link YouTube
+  <input type="url" name="url" maxlength="2000" placeholder="https://youtu.be/…" value="<%= values.url %>">
+</label>
+<label class="admin-field-wide">Nội dung bài đọc <span class="muted small">(hỗ trợ Markdown)</span>
+  <textarea name="markdown" rows="8" maxlength="60000"><%= values.markdown %></textarea>
+</label>
+<div class="admin-content-actions admin-field-wide"><button class="btn-primary" type="submit"><%= submitLabel %></button></div>

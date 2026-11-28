@@ -36,17 +36,13 @@ async function seedPostgreSQL() {
       throw new Error("ID khóa học thực hành đang được sử dụng bởi một mục khác.");
     }
     for (const lesson of lessons) {
-      const updated = await client.query(
-        `UPDATE lessons SET body_markdown = $3
-         WHERE course_id = $1 AND title = $2 AND added_by IS NULL AND body_markdown IS NOT NULL`,
+      await client.query(
+        `INSERT INTO lessons (course_id, title, body_markdown, approved, sql_fixture_key)
+         VALUES ($1, $2, $3, true, $2)
+         ON CONFLICT (course_id, sql_fixture_key) WHERE sql_fixture_key IS NOT NULL DO UPDATE
+           SET body_markdown = EXCLUDED.body_markdown WHERE NOT lessons.admin_edited`,
         [courseId, lesson.title, lesson.markdown],
       );
-      if (!updated.rowCount) {
-        await client.query(
-          "INSERT INTO lessons (course_id, title, body_markdown, approved) VALUES ($1, $2, $3, true)",
-          [courseId, lesson.title, lesson.markdown],
-        );
-      }
     }
     await client.query("COMMIT");
     console.log(`[seed:postgresql] Đã chuẩn bị ${lessons.length} bài tại /courses/${courseId}`);

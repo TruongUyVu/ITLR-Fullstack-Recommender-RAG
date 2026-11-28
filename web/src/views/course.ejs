@@ -74,18 +74,18 @@
   <% if (lessons.length) { %>
     <p class="muted small"><%= hasSqlLabs ? "Bài SQL tự hoàn thành khi bạn kiểm tra đáp án đúng." : "Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ." %></p>
     <div class="lesson-list">
-      <% const nextWritten = lessons.find(lesson => lesson.id === resumeLessonId) || lessons.find(lesson => lesson.html && !lesson.done); %>
+      <% const nextWritten = lessons.find(lesson => lesson.id === resumeLessonId) || lessons.find(lesson => (lesson.html || lesson.lab) && !lesson.done); %>
       <% lessons.forEach(function(l, i){ %>
         <div id="bai-<%= l.id %>" class="lesson <%= l.done ? 'done' : '' %>" data-lesson="<%= l.id %>" data-course="<%= course.item_id %>">
           <div class="lesson-head">
             <b tabindex="-1"><%= i+1 %>. <%= l.title %></b>
             <% if (user && (l.added_by === user.id || isContentAdmin)) { %><button class="lesson-del" type="button" data-lesson="<%= l.id %>" title="Xóa bài học">×</button><% } %>
           </div>
-          <% if (l.html) { %>
+          <% if (l.html || l.lab) { %>
             <details class="lesson-reading"<% if (nextWritten?.id === l.id) { %> open<% } %>>
               <summary>Nội dung bài học</summary>
               <% if (l.lab) { %><%- include("partials/sql-lab", { lab: l.lab, lessonId: l.id, drafts: l.drafts }) %><% } %>
-              <div class="lesson-reading-body"><%- l.html %></div>
+              <% if (l.html) { %><div class="lesson-reading-body"><%- l.html %></div><% } %>
             </details>
           <% } %>
           <% if (l.youtube_id) { %>

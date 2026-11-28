@@ -1,11 +1,12 @@
 <%- include('partials/admin-header') %>
 
+<% const editing = courseId !== null; %>
 <div class="admin-head">
-  <h1 class="page-title">Tạo khóa học</h1>
-  <a class="btn-ghost xs" href="/admin/courses">Về danh sách khóa học</a>
+  <h1 class="page-title"><%= title %></h1>
+  <a class="btn-ghost xs" href="<%= editing ? '/admin/courses/' + courseId : '/admin/courses' %>"><%= editing ? 'Về quản lý khóa học' : 'Về danh sách khóa học' %></a>
 </div>
 
-<form class="admin-content-form" action="/admin/courses" method="post">
+<form class="admin-content-form" action="<%= editing ? '/admin/courses/' + courseId + '/edit' : '/admin/courses' %>" method="post">
   <%- include('partials/csrf') %>
   <% if (error) { %><p class="alert admin-field-wide" role="alert"><%= error %></p><% } %>
   <label class="admin-field-wide">Tên khóa học
@@ -29,9 +30,12 @@
   <label class="admin-field-wide">Mô tả khóa học
     <textarea name="description" rows="4" maxlength="8000" required><%= values.description || '' %></textarea>
   </label>
+  <label class="admin-field-wide">Link tài nguyên <span class="muted small">(tùy chọn)</span>
+    <input type="url" name="link" maxlength="2000" value="<%= values.link || '' %>">
+  </label>
   <div class="admin-content-actions admin-field-wide">
-    <button class="btn-primary" type="submit">Tạo khóa học</button>
-    <span class="muted small">Khóa học xuất hiện trong Khám phá ngay sau khi tạo.</span>
+    <button class="btn-primary" type="submit"><%= editing ? 'Lưu thông tin' : 'Tạo khóa học' %></button>
+    <% if (!editing) { %><span class="muted small">Khóa học xuất hiện trong Khám phá ngay sau khi tạo.</span><% } %>
   </div>
 </form>
 

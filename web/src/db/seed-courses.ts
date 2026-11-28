@@ -5,6 +5,7 @@ import { from as copyFrom } from "pg-copy-streams";
 import { pool } from "./pool";
 
 const CSV = process.env.ITEMS_CSV || join(__dirname, "..", "..", "..", "data", "it_learning_items.csv");
+const COLS = "item_id,title,type,level,description,category,topics,instructor,platform,link";
 
 async function seed() {
   const client = await pool.connect();
@@ -20,17 +21,19 @@ async function seed() {
       return;
     }
     if (n > 0) {
-      await client.query("DELETE FROM courses WHERE item_id >= 0");
-      console.log("[seed] Nạp lại danh mục CSV, giữ các khóa được tạo trên web.");
+      await client.query("DELETE FROM courses WHERE item_id >= 0 AND NOT admin_edited");
+      console.log("[seed] Nạp lại danh mục CSV, giữ các khóa được tạo hoặc sửa trên web.");
     }
 
+    await client.query("CREATE TEMP TABLE courses_stage (LIKE courses INCLUDING DEFAULTS, CHECK (item_id >= 0)) ON COMMIT DROP");
     const ingest = client.query(
-      copyFrom(
-        "COPY courses (item_id,title,type,level,description,category,topics,instructor,platform,link) " +
-        "FROM STDIN WITH (FORMAT csv, HEADER true)"
-      )
+      copyFrom(`COPY courses_stage (${COLS}) FROM STDIN WITH (FORMAT csv, HEADER true)`),
     );
     await pipeline(createReadStream(CSV), ingest);
+    await client.query(
+      `INSERT INTO courses (${COLS}) SELECT ${COLS} FROM courses_stage
+       ON CONFLICT (item_id) DO NOTHING`,
+    );
 
     const after = await client.query("SELECT count(*)::int AS n FROM courses");
     await client.query("COMMIT");

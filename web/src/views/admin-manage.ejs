@@ -2,7 +2,10 @@
 
 <div class="admin-head">
   <h1 class="page-title"><%= kind === 'course' ? '🎬' : '📚' %> <%= course.title %></h1>
-  <a class="btn-ghost xs" href="<%= kind === 'course' ? '/admin/courses' : '/admin/docs' %>">← Danh sách</a>
+  <div class="admin-content-actions">
+    <% if (kind === 'course') { %><a class="btn-primary" href="/admin/courses/<%= course.item_id %>/edit">Sửa thông tin khóa học</a><% } %>
+    <a class="btn-ghost xs" href="<%= kind === 'course' ? '/admin/courses' : '/admin/docs' %>">← Danh sách</a>
+  </div>
 </div>
 <p class="muted small">
   #<%= course.item_id %> · <%= course.type %> · <%= course.category || '' %><%= course.level ? ' · ' + course.level : '' %>
@@ -13,29 +16,41 @@
   <% if (notice) { %><p class="admin-privacy" role="status"><%= notice %></p><% } %>
   <h2 class="section-title">Thêm bài học</h2>
   <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons" method="post" aria-describedby="lesson-content-help">
-    <%- include('partials/csrf') %>
-    <% if (lessonForm.error) { %><p class="alert admin-field-wide" role="alert"><%= lessonForm.error %></p><% } %>
-    <p class="muted small admin-field-wide" id="lesson-content-help">Nhập bài đọc, link YouTube hoặc cả hai. Bài học được đăng ngay.</p>
-    <label>Tên bài học
-      <input type="text" name="title" maxlength="200" value="<%= lessonForm.values.title %>" required>
-    </label>
-    <label>Link YouTube
-      <input type="url" name="url" maxlength="2000" placeholder="https://youtu.be/…" value="<%= lessonForm.values.url %>">
-    </label>
-    <label class="admin-field-wide">Nội dung bài đọc <span class="muted small">(hỗ trợ Markdown)</span>
-      <textarea name="markdown" rows="8" maxlength="60000"><%= lessonForm.values.markdown %></textarea>
-    </label>
-    <div class="admin-content-actions admin-field-wide"><button class="btn-primary" type="submit">Đăng bài học</button></div>
+    <%- include('partials/admin-lesson-fields', {
+      ...lessonForm, submitLabel: 'Đăng bài học', help: 'Nhập bài đọc, link YouTube hoặc cả hai. Bài học được đăng ngay.',
+    }) %>
   </form>
 
+  <% const hasOrder = lessons.filter(lesson => lesson.approved).length > 1; %>
   <h2 class="section-title" id="bai-hoc">Bài học hiện có (<%= lessons.length %>)</h2>
+  <% if (lessonNotice) { %><p class="admin-privacy" role="status"><%= lessonNotice %></p><% } %>
+  <div<% if (hasOrder) { %> data-order-editor data-save-order-url="/admin/courses/<%= course.item_id %>/lessons/order" data-csrf="<%= csrfToken %>"<% } %>>
+  <% if (hasOrder) { %>
+    <div class="admin-lesson-order-bar" data-order-actions hidden>
+      <p class="muted small">Kéo tay nắm hoặc dùng nút lên xuống để đổi thứ tự các bài đã đăng.</p>
+      <div class="admin-content-actions">
+        <button class="btn-primary-sm" type="button" data-order-save disabled>Lưu thứ tự</button>
+        <button class="btn-ghost xs" type="button" data-order-reset disabled>Hủy thay đổi</button>
+        <span class="small" role="status" data-order-status></span>
+      </div>
+    </div>
+  <% } %>
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>#</th><th>Tên</th><th>Nội dung</th><th>Trạng thái</th><th></th></tr></thead>
+    <thead><tr><th>Thứ tự</th><th>Tên</th><th>Nội dung</th><th>Trạng thái</th><th></th></tr></thead>
     <tbody>
       <% lessons.forEach(function(l, i){ %>
-        <tr>
-          <td class="muted small"><%= i+1 %></td>
+        <tr<% if (hasOrder && l.approved) { %> data-order-id="<%= l.id %>" data-order-title="<%= l.title %>"<% } %>>
+          <td class="muted small">
+            <% if (l.approved) { %><span data-order-position><%= i+1 %></span><% } else { %>—<% } %>
+            <% if (hasOrder && l.approved) { %>
+              <div class="admin-lesson-order-controls" data-order-controls hidden>
+                <span class="admin-lesson-grip" draggable="true" data-order-handle title="Kéo để đổi vị trí" aria-hidden="true">⠿</span>
+                <button class="btn-ghost xs" type="button" data-order-move="-1" aria-label="Đưa <%= l.title %> lên">↑</button>
+                <button class="btn-ghost xs" type="button" data-order-move="1" aria-label="Đưa <%= l.title %> xuống">↓</button>
+              </div>
+            <% } %>
+          </td>
           <td><%= l.title %></td>
           <td class="muted small">
             <% if (l.has_reading) { %>Bài đọc<% } %>
@@ -43,6 +58,7 @@
           </td>
           <td><% if (l.approved) { %><span class="badge badge-course">đã đăng</span><% } else { %><span class="badge badge-warn">chờ duyệt (đóng góp)</span><% } %></td>
           <td class="row-actions">
+            <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/lessons/<%= l.id %>/edit" aria-label="Sửa bài <%= l.title %>">Sửa bài</a>
             <% if (!l.approved) { %><form action="/admin/lessons/<%= l.id %>/approve" method="post"><%- include('partials/csrf') %><button class="btn-primary-sm">Duyệt</button></form><% } %>
             <form action="/admin/lessons/<%= l.id %>/delete" method="post" onsubmit="return confirm('Xóa bài học này?')"><%- include('partials/csrf') %><button class="btn-ghost xs danger"><%= l.approved ? 'Xóa' : 'Từ chối' %></button></form>
           </td>
@@ -52,6 +68,8 @@
     </tbody>
   </table>
   </div>
+  </div>
+  <% if (hasOrder) { %><script src="/admin-lesson-order.js?v=<%= ASSET_VER %>" defer></script><% } %>
 <% } else { %>
   <h2 class="section-title">⬆️ Tải lên tài liệu</h2>
   <form class="admin-addform" action="/admin/docs/<%= course.item_id %>/attachments" method="post" enctype="multipart/form-data">

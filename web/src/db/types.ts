@@ -105,6 +105,7 @@ export interface LessonRow {
   title: string;
   youtube_id: string | null;
   body_markdown: string | null;
+  sql_fixture_key: string | null;
   added_by: number | null;
   done: boolean;
 }

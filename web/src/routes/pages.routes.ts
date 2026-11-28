@@ -5,7 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
-import { getPostgreSQLLabs, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
+import { getSeededSqlLab, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
 import { COURSE_LEVELS } from "../services/course-catalog";
 
@@ -22,6 +22,17 @@ interface Course {
   instructor: string;
   platform: string;
   link: string;
+}
+
+async function withEditedCourseDetails(items: RecItem[]) {
+  if (!items.length) return items;
+  const edited = await query<RecItem>(
+    `SELECT item_id, title, type, level, description, category, topics, instructor, platform, link
+       FROM courses WHERE admin_edited AND item_id = ANY($1::int[])`,
+    [items.map((item) => item.item_id)],
+  );
+  const byId = new Map(edited.map((item) => [item.item_id, item]));
+  return items.map((item) => ({ ...item, ...byId.get(item.item_id) }));
 }
 
 async function savedIdSet(userId?: number): Promise<Set<number>> {
@@ -57,7 +68,7 @@ async function getStudy(userId: number) {
     const personas = await recommender.personas();
     const persona = personas[0]?.uid ?? 0;
     const interested = saved.map((c) => c.item_id);
-    forYou = (await recommender.forYou(persona, interested)).recs.slice(0, 8);
+    forYou = await withEditedCourseDetails((await recommender.forYou(persona, interested)).recs.slice(0, 8));
   } catch {
     recError = true;
   }
@@ -106,16 +117,18 @@ pagesRouter.get("/search", async (req, res) => {
       ...base,
     });
   }
-  // Locally authored courses are stored in PostgreSQL, outside the recommender catalog.
+  // Match current course details even when the recommender predates an admin edit.
   const localItems = await query<Course>(
     `SELECT * FROM courses
-      WHERE item_id < 0 AND strpos(lower(concat_ws(' ', title, category, topics)), lower($1)) > 0
+      WHERE (item_id < 0 OR admin_edited) AND strpos(lower(concat_ws(' ', title, category, topics)), lower($1)) > 0
         AND ($2 = '' OR type = $2) AND ($3 = '' OR level = $3)
       ORDER BY item_id LIMIT 24`,
     [q, type, level],
   );
   try {
     const data = await recommender.search(q, type || null, minPct);
+    const localIds = new Set(localItems.map((item) => item.item_id));
+    data.results = await withEditedCourseDetails(data.results.filter((item) => !localIds.has(item.item_id)));
     if (level)
       data.results = data.results.filter((r) => (r.level || "").normalize("NFC") === level);
     res.render("search", { title: `Tìm: ${q}`, data, recError: false, localItems, ...base });
@@ -138,9 +151,10 @@ pagesRouter.get("/courses/:id", async (req, res) => {
 
   let related: RecItem[] = [];
   try {
-    related = (await recommender.search(course.title, null, 88)).results
+    const items = (await recommender.search(course.title, null, 88)).results
       .filter((r) => r.item_id !== id)
       .slice(0, 4);
+    related = await withEditedCourseDetails(items);
   } catch {}
 
   let enrollment: { status: string; progress: number } | null = null;
@@ -159,12 +173,12 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     [id],
   );
   const lessons = await query<LessonRow>(
-    `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown,
+    `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
             EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
-       FROM lessons l WHERE l.course_id = $1 AND l.approved ORDER BY l.id`,
+       FROM lessons l WHERE l.course_id = $1 AND l.approved ORDER BY l.sort_order NULLS LAST, l.id`,
     [id, req.user?.id ?? 0],
   );
-  const labs = getPostgreSQLLabs(course.item_id, lessons);
+  const labs = lessons.map((lesson) => getSeededSqlLab(lesson.sql_fixture_key));
   const hasLessonStats = course.type === "Khóa học" && lessons.length > 0;
   const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
   const hasSqlLabs = sqlLessonIds.length > 0;

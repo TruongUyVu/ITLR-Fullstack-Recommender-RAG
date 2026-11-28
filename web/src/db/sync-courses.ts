@@ -28,7 +28,7 @@ async function sync() {
       `WITH up AS (
          INSERT INTO courses (${COLS})
          SELECT DISTINCT ON (item_id) ${COLS} FROM courses_stage ORDER BY item_id
-         ON CONFLICT (item_id) DO UPDATE SET ${setClause}
+         ON CONFLICT (item_id) DO UPDATE SET ${setClause} WHERE NOT courses.admin_edited
          RETURNING (xmax = 0) AS inserted
        )
        SELECT count(*) FILTER (WHERE inserted)      AS inserted,

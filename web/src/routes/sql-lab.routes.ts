@@ -89,7 +89,7 @@ sqlLabRouter.get("/lessons/:id/sql-reference", requireAuth, async (req, res) => 
 
   const lesson = await findPostgreSQLLab(pool, id.data);
   const reference = lesson?.lab.examples[choice.data] && !lesson.lab.starters[choice.data]
-    ? sqlExerciseReference(lesson.title, choice.data) : null;
+    ? sqlExerciseReference(lesson.fixtureKey, choice.data) : null;
   if (!reference) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
 
   res.set("Cache-Control", "private, no-store").type("json").send(await reference);

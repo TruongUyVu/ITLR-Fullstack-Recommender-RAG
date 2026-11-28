@@ -500,6 +500,27 @@ body.admin-shell::before {
 .admin-field-wide { grid-column: 1 / -1; }
 .admin-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .admin-shell #bai-hoc { scroll-margin-top: 103px; }
+.admin-lesson-order-bar { display: grid; gap: 8px; margin: 0 0 12px; }
+.admin-lesson-order-bar p { margin: 0; }
+.admin-lesson-order-controls { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.admin-lesson-order-controls[hidden], .admin-lesson-order-bar[hidden] { display: none; }
+.admin-lesson-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 1rem;
+  cursor: grab;
+  user-select: none;
+}
+.admin-lesson-grip:active { cursor: grabbing; }
+[data-order-editor] button:disabled { opacity: .45; cursor: default; }
+.order-dragging { opacity: .55; }
+.order-drop-before > td { box-shadow: inset 0 3px var(--brand-500); }
+.order-drop-after > td { box-shadow: inset 0 -3px var(--brand-500); }
 @media (max-width: 600px) {
   .admin-content-form { grid-template-columns: minmax(0, 1fr); }
 }

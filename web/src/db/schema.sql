@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS courses (
 
 CREATE INDEX IF NOT EXISTS idx_courses_category ON courses (category);
 CREATE INDEX IF NOT EXISTS idx_courses_type     ON courses (type);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 
 -- IDs below -1 are reserved for courses created in the admin panel.
 CREATE SEQUENCE IF NOT EXISTS authored_course_ids AS INTEGER
@@ -168,6 +169,9 @@ CREATE TABLE IF NOT EXISTS lessons (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS body_markdown TEXT;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sort_order INTEGER;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sql_fixture_key TEXT;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE lessons ALTER COLUMN youtube_id DROP NOT NULL;
 DO $lesson_schema$
 BEGIN
@@ -180,6 +184,27 @@ BEGIN
   END IF;
 END $lesson_schema$;
 CREATE INDEX IF NOT EXISTS idx_lessons_course ON lessons (course_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_sql_fixture
+  ON lessons (course_id, sql_fixture_key) WHERE sql_fixture_key IS NOT NULL;
+
+-- Preserve the fixture identity when an existing SQL lesson is renamed or moved.
+WITH fixture(key) AS (VALUES
+  ('Thiết kế bảng và nạp dữ liệu'),
+  ('Lọc dữ liệu và kết hợp bảng'),
+  ('Thống kê tiến độ theo khóa'),
+  ('Bài tổng kết — cập nhật và kiểm tra giao dịch')
+)
+UPDATE lessons l SET sql_fixture_key = fixture.key
+FROM fixture
+WHERE l.id = (
+  SELECT id FROM lessons
+   WHERE course_id = -1 AND title = fixture.key AND sql_fixture_key IS NULL
+     AND added_by IS NULL AND body_markdown IS NOT NULL AND NOT admin_edited
+   ORDER BY id LIMIT 1
+)
+AND NOT EXISTS (
+  SELECT 1 FROM lessons WHERE course_id = -1 AND sql_fixture_key = fixture.key
+);
 
 CREATE TABLE IF NOT EXISTS lesson_progress (
   user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
