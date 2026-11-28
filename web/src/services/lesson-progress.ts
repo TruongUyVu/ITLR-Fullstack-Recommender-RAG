@@ -1,7 +1,18 @@
 import { PoolClient } from "pg";
-import { pool } from "../db/pool";
+import { pool, query } from "../db/pool";
 
 type Connection = Pick<PoolClient, "query">;
+
+export function getSqlLessonActivity(userId: number, lessonIds: number[]) {
+  return query<{ lessonId: number; attempts: number; hints: number }>(
+    `SELECT lesson_id AS "lessonId", count(*)::int AS attempts,
+            sum(cardinality(hints))::int AS hints
+       FROM lesson_sql_attempts
+      WHERE user_id = $1 AND lesson_id = ANY($2::int[])
+      GROUP BY lesson_id`,
+    [userId, lessonIds],
+  );
+}
 
 export async function withCourseProgress<T>(
   userId: number,

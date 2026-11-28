@@ -6,6 +6,7 @@ import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
 import { getPostgreSQLLabs, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
+import { getSqlLessonActivity } from "../services/lesson-progress";
 
 const LEVELS = ["Cơ bản", "Trung cấp", "Nâng cao"];
 
@@ -156,17 +157,23 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     [id, req.user?.id ?? 0],
   );
   const labs = getPostgreSQLLabs(course.item_id, lessons);
-  const drafts = req.user && labs.some(Boolean)
-    ? await query<SqlDraft>(
-        `SELECT lesson_id, example_index, sql_text, revision FROM lesson_sql_drafts
-          WHERE user_id = $1 AND lesson_id = ANY($2::int[])
-          ORDER BY updated_at DESC, example_index`,
-        [req.user.id, lessons.map((lesson) => lesson.id)],
-      )
-    : [];
+  const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
+  const hasSqlLabs = sqlLessonIds.length > 0;
+  const [drafts, activity] = req.user && hasSqlLabs
+    ? await Promise.all([
+        query<SqlDraft>(
+          `SELECT lesson_id, example_index, sql_text, revision FROM lesson_sql_drafts
+            WHERE user_id = $1 AND lesson_id = ANY($2::int[])
+            ORDER BY updated_at DESC, example_index`,
+          [req.user.id, sqlLessonIds],
+        ),
+        getSqlLessonActivity(req.user.id, sqlLessonIds),
+      ])
+    : [[], []];
+  const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
   const validDrafts = drafts.filter((draft) => labByLesson.get(draft.lesson_id)?.examples[draft.example_index]);
-  if (labs.some(Boolean)) res.set("Cache-Control", "private, no-store");
+  if (hasSqlLabs) res.set("Cache-Control", "private, no-store");
   res.render("course", {
     title: course.title,
     course,
@@ -174,6 +181,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     enrollment,
     savedIds,
     attachments,
+    hasSqlLabs,
     resumeLessonId: validDrafts[0]?.lesson_id,
     lessons: lessons.map((lesson, index) => {
       const lab = labs[index];
@@ -183,6 +191,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
         ...lesson,
         html: content ? renderMd(content) : null,
         lab,
+        sqlActivity: activityByLesson.get(lesson.id),
         drafts: validDrafts.filter((draft) => draft.lesson_id === lesson.id),
       };
     }),

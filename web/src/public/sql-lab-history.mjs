@@ -115,11 +115,14 @@ export function createSqlHistory(lab, choiceLabels, replay) {
         keepalive: true,
       });
       if (!response.ok) throw Error("Unable to save SQL history");
-      const { createdAt } = await response.json();
+      const { createdAt, activity } = await response.json();
       if (pending.get(attempt.id) === attempt) {
         entries.set(attempt.id, { ...attempt, createdAt });
         pending.delete(attempt.id);
       }
+      if (activity) lab.dispatchEvent(new CustomEvent("sql-lab:activity-saved", {
+        bubbles: true, detail: activity,
+      }));
     } catch {
       if (pending.get(attempt.id) === attempt) failed.add(attempt.id);
     } finally {

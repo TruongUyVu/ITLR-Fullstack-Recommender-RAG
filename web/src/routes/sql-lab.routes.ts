@@ -4,6 +4,7 @@ import { pool, query } from "../db/pool";
 import { requireAuth } from "../middleware/auth";
 import { findPostgreSQLLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
+import { getSqlLessonActivity } from "../services/lesson-progress";
 
 export const sqlLabRouter = Router();
 const lessonId = z.coerce.number().int().positive().max(2147483647);
@@ -67,6 +68,7 @@ sqlLabRouter.put("/lessons/:id/sql-attempts/:attempt", requireAuth, async (req, 
   const lesson = await findPostgreSQLLab(pool, id.data);
   if (!lesson?.lab.examples[choice]) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
 
+  const userId = req.user!.id;
   const [{ createdAt }] = await query<{ createdAt: Date }>(
     `INSERT INTO lesson_sql_attempts (user_id, lesson_id, attempt_id, example_index, sql_text, action, outcome, feedback, hints)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -74,9 +76,10 @@ sqlLabRouter.put("/lessons/:id/sql-attempts/:attempt", requireAuth, async (req, 
        CASE WHEN cardinality(EXCLUDED.hints) > cardinality(lesson_sql_attempts.hints)
          THEN EXCLUDED.hints ELSE lesson_sql_attempts.hints END
      RETURNING created_at AS "createdAt"`,
-    [req.user!.id, id.data, attempt.data, choice, sql, action, outcome, feedback, hints],
+    [userId, id.data, attempt.data, choice, sql, action, outcome, feedback, hints],
   );
-  res.json({ createdAt });
+  const [activity] = await getSqlLessonActivity(userId, [id.data]);
+  res.json({ createdAt, activity });
 });
 
 sqlLabRouter.get("/lessons/:id/sql-reference", requireAuth, async (req, res) => {

@@ -1,0 +1,25 @@
+<% const completed = lessons.filter(lesson => lesson.done).length; %>
+<section id="tien-do" class="course-lesson-stats" aria-labelledby="course-stats-title">
+  <div class="course-stats-header">
+    <h2 id="course-stats-title">Tiến độ khóa học</h2>
+    <p data-course-stats-count aria-live="polite"><%= completed %> / <%= lessons.length %> bài đã hoàn thành</p>
+  </div>
+  <progress class="course-stats-bar" value="<%= completed %>" max="<%= lessons.length %>" aria-label="Tỷ lệ bài đã hoàn thành"></progress>
+  <p class="muted small">Mỗi lần chạy SQL hoặc kiểm tra được tính là một lần thử. Gợi ý được tính khi bạn mở.</p>
+  <ul class="course-stats-list" role="list">
+    <% lessons.forEach(lesson => { %>
+      <li class="course-stats-row" data-stats-lesson="<%= lesson.id %>" data-done="<%= lesson.done %>">
+        <div>
+          <strong><%= lesson.title %></strong>
+          <% if (lesson.lab) { %>
+            <p class="muted small"><span data-sql-attempts><%= lesson.sqlActivity?.attempts ?? 0 %></span> lần thử <span aria-hidden="true">·</span> <span data-sql-hints><%= lesson.sqlActivity?.hints ?? 0 %></span> gợi ý đã mở</p>
+          <% } %>
+        </div>
+        <div class="course-stats-actions">
+          <span class="course-stats-status" data-stats-status><%= lesson.done ? "Đã hoàn thành" : "Chưa hoàn thành" %></span>
+          <a class="btn-ghost xs" href="#bai-<%= lesson.id %>" data-open-lesson aria-label="<%= lesson.done ? 'Xem lại' : 'Làm tiếp' %> bài <%= lesson.title %>"><%= lesson.done ? "Xem lại" : "Làm tiếp" %></a>
+        </div>
+      </li>
+    <% }); %>
+  </ul>
+</section>

@@ -599,6 +599,47 @@
 
   var courseProgressVersion = 0;
   var lessonProgressVersions = new Map();
+  var courseStats = document.getElementById("tien-do");
+  var statsRows = new Map(Array.from(courseStats?.querySelectorAll("[data-stats-lesson]") || [],
+    function (row) { return [row.dataset.statsLesson, row]; }));
+
+  function updateCourseStats() {
+    var done = Array.from(statsRows.values()).filter(function (row) { return row.dataset.done === "true"; }).length;
+    courseStats.querySelector("[data-course-stats-count]").textContent = done + " / " + statsRows.size + " bài đã hoàn thành";
+    var bar = courseStats.querySelector("progress");
+    bar.max = Math.max(1, statsRows.size);
+    bar.value = done;
+  }
+
+  if (courseStats) {
+    document.addEventListener("sql-lab:activity-saved", function (event) {
+      var activity = event.detail;
+      var row = statsRows.get(String(activity.lessonId));
+      if (!row) return;
+      var attempts = row.querySelector("[data-sql-attempts]");
+      var hints = row.querySelector("[data-sql-hints]");
+      if (attempts) attempts.textContent = Math.max(Number(attempts.textContent), activity.attempts);
+      if (hints) hints.textContent = Math.max(Number(hints.textContent), activity.hints);
+    });
+
+    function openStatsLesson() {
+      var hash = window.location.hash;
+      if (!/^#bai-\d+$/.test(hash)) return;
+      var lesson = document.getElementById(hash.slice(1));
+      if (!lesson) return;
+      var reading = lesson.querySelector(".lesson-reading");
+      if (reading) reading.open = true;
+      lesson.querySelector(".lesson-head b").focus({ preventScroll: true });
+      lesson.scrollIntoView({ block: "start" });
+    }
+    window.addEventListener("hashchange", openStatsLesson);
+    courseStats.addEventListener("click", function (event) {
+      var link = event.target.closest("[data-open-lesson]");
+      if (link && link.hash === window.location.hash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) openStatsLesson();
+    });
+    openStatsLesson();
+  }
+
   function showCourseProgress(result) {
     if (result.progressVersion < courseProgressVersion) return;
     courseProgressVersion = result.progressVersion;
@@ -616,6 +657,15 @@
       button.dataset.done = String(result.done);
       button.textContent = result.done ? "✓ Đã hoàn thành" : "Đánh dấu hoàn thành";
       lesson.classList.toggle("done", result.done);
+    }
+    var row = statsRows.get(String(lessonId));
+    if (row && row.dataset.done !== String(result.done)) {
+      row.dataset.done = String(result.done);
+      row.querySelector("[data-stats-status]").textContent = result.done ? "Đã hoàn thành" : "Chưa hoàn thành";
+      var link = row.querySelector("[data-open-lesson]");
+      link.textContent = result.done ? "Xem lại" : "Làm tiếp";
+      link.setAttribute("aria-label", link.textContent + " bài " + row.querySelector("strong").textContent);
+      updateCourseStats();
     }
     showCourseProgress(result);
   }
@@ -688,6 +738,13 @@
         .then(function (res) {
           if (!res.ok) { toast(res.j.error || "Lỗi", "err"); return; }
           var c = lDel.closest(".lesson"); if (c) c.remove();
+          var id = lDel.dataset.lesson;
+          var row = statsRows.get(id);
+          if (row) {
+            row.remove();
+            statsRows.delete(id);
+            updateCourseStats();
+          }
           showCourseProgress(res.j); toast("Đã xóa bài học", "ok");
         });
       return;

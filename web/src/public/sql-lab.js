@@ -1,5 +1,5 @@
 import { sqlHintSteps } from "./sql-lab-hints.mjs";
-import { createSqlHistory } from "./sql-lab-history.mjs";
+const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(import.meta.url).search);
 
 (function () {
   "use strict";

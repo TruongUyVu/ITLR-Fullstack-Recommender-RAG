@@ -24,6 +24,7 @@
   <% } %>
 
   <div class="course-actions">
+    <% if (hasSqlLabs && user) { %><a class="btn-primary" href="#tien-do">Xem tiến độ khóa học</a><% } %>
     <% if (course.link) { %>
       <a class="btn-primary" href="<%= course.link %>" target="_blank" rel="noopener">Mở tài nguyên này →</a>
     <% } %>
@@ -61,16 +62,18 @@
   <% } %>
 </article>
 
+<% if (hasSqlLabs && user) { %><%- include('partials/course-lesson-stats', { lessons }) %><% } %>
+
 <section class="lessons" id="bai-hoc">
   <h2 class="section-title">Bài học</h2>
   <% if (lessons.length) { %>
-    <p class="muted small"><%= lessons.some(lesson => lesson.lab) ? "Bài SQL tự hoàn thành khi bạn kiểm tra đáp án đúng." : "Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ." %></p>
+    <p class="muted small"><%= hasSqlLabs ? "Bài SQL tự hoàn thành khi bạn kiểm tra đáp án đúng." : "Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ." %></p>
     <div class="lesson-list">
       <% const nextWritten = lessons.find(lesson => lesson.id === resumeLessonId) || lessons.find(lesson => lesson.html && !lesson.done); %>
       <% lessons.forEach(function(l, i){ %>
-        <div class="lesson <%= l.done ? 'done' : '' %>" data-lesson="<%= l.id %>" data-course="<%= course.item_id %>">
+        <div id="bai-<%= l.id %>" class="lesson <%= l.done ? 'done' : '' %>" data-lesson="<%= l.id %>" data-course="<%= course.item_id %>">
           <div class="lesson-head">
-            <b><%= i+1 %>. <%= l.title %></b>
+            <b tabindex="-1"><%= i+1 %>. <%= l.title %></b>
             <% if (user && (l.added_by === user.id || isContentAdmin)) { %><button class="lesson-del" type="button" data-lesson="<%= l.id %>" title="Xóa bài học">×</button><% } %>
           </div>
           <% if (l.html) { %>
@@ -146,7 +149,7 @@
   </div>
 <% } %>
 
-<% if (lessons.some(lesson => lesson.lab)) { %>
+<% if (hasSqlLabs) { %>
   <script src="/sql-lab-drafts.js?v=<%= ASSET_VER %>" defer></script>
   <script type="module" src="/sql-lab.js?v=<%= ASSET_VER %>"></script>
 <% } %>
