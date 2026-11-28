@@ -58,7 +58,7 @@ async function enrichMessages(rows: DmRow[]): Promise<DmRow[]> {
   const courses: Record<number, DmSharedCourse> = {};
   if (courseIds.length) {
     const cs = await query<DmSharedCourse>(
-      "SELECT item_id, title, type, category FROM courses WHERE item_id = ANY($1::int[])",
+      "SELECT item_id, title, type, category FROM courses WHERE item_id = ANY($1::int[]) AND publication_state = 'published'",
       [courseIds]
     );
     cs.forEach((c) => (courses[c.item_id] = c));
@@ -234,7 +234,7 @@ socialRouter.post(
 
     let sharedCourseId: number | null = parseInt(req.body?.shared_course_id, 10);
     if (Number.isNaN(sharedCourseId)) sharedCourseId = null;
-    else if (!(await query("SELECT 1 FROM courses WHERE item_id=$1", [sharedCourseId])).length)
+    else if (!(await query("SELECT 1 FROM courses WHERE item_id=$1 AND publication_state = 'published'", [sharedCourseId])).length)
       return res.status(404).json({ error: "Khóa học không tồn tại." });
 
     if (!content && !image && !video && !doc && !sharedPostId && !sharedCourseId) {

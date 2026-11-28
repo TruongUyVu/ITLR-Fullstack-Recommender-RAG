@@ -9,7 +9,9 @@ import { requireAdminAccess, ADM_VER } from "../middleware/auth";
 import { authLimiter } from "../middleware/security";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
-import { COURSE_LEVELS } from "../services/course-catalog";
+import { COURSE_LEVELS, type PublicationState } from "../services/course-catalog";
+import { renderMd } from "../services/markdown";
+import { splitSqlLessonAnswer } from "../services/sql-lab";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -36,11 +38,11 @@ const boundedText = (label: string, max: number, required = false) =>
     .max(max, label + " có tối đa " + max + " ký tự.")
     .refine((value) => !value.includes("\u0000"), label + " có ký tự không hợp lệ.");
 
-const courseSchema = z.object({
-  title: boundedText("tên khóa học", 200, true),
-  category: boundedText("chuyên mục", 100, true),
-  level: z.enum(COURSE_LEVELS, { errorMap: () => ({ message: "Chọn cấp độ của khóa học." }) }),
-  description: boundedText("mô tả", 8000, true),
+const courseDraftSchema = z.object({
+  title: boundedText("tên khóa học", 200),
+  category: boundedText("chuyên mục", 100),
+  level: z.enum(["", ...COURSE_LEVELS], { errorMap: () => ({ message: "Chọn cấp độ của khóa học." }) }),
+  description: boundedText("mô tả", 8000),
   instructor: boundedText("tên giảng viên", 120),
   topics: boundedText("chủ đề", 300),
   link: boundedText("link tài nguyên", 2000).refine(
@@ -49,11 +51,27 @@ const courseSchema = z.object({
   ),
 });
 
-const lessonSchema = z.object({
-  title: boundedText("tên bài học", 200, true),
+const courseSchema = courseDraftSchema.extend({
+  title: boundedText("tên khóa học", 200, true),
+  category: boundedText("chuyên mục", 100, true),
+  level: z.enum(COURSE_LEVELS, { errorMap: () => ({ message: "Chọn cấp độ của khóa học." }) }),
+  description: boundedText("mô tả", 8000, true),
+});
+
+const lessonDraftSchema = z.object({
+  title: boundedText("tên bài học", 200),
   markdown: boundedText("nội dung bài đọc", 60000),
   url: boundedText("link YouTube", 2000),
 });
+
+type CourseDraft = z.infer<typeof courseDraftSchema>;
+type LessonDraft = z.infer<typeof lessonDraftSchema>;
+
+function editorIntent(req: Request) {
+  const intent = req.body?.intent;
+  if (intent === undefined || intent === "publish") return "publish";
+  return intent === "preview" ? "preview" : "draft";
+}
 
 function adminDestination(value: unknown) {
   if (typeof value !== "string" || !value.startsWith("/")) return "/admin";
@@ -202,6 +220,8 @@ interface CatalogItem {
   level: string | null;
   n: number;
   pending: number;
+  publication_state: PublicationState;
+  has_draft: boolean;
 }
 
 async function renderCatalog(
@@ -216,21 +236,24 @@ async function renderCatalog(
   let where = "type = $1";
   if (q) {
     params.push("%" + q + "%");
-    where += ` AND title ILIKE $${params.length}`;
+    where += ` AND (title ILIKE $${params.length} OR draft_content->>'title' ILIKE $${params.length})`;
   }
   const [{ total }] = await query<{ total: number }>(
     `SELECT count(*)::int AS total FROM courses WHERE ${where}`,
     params,
   );
   const items = await query<CatalogItem>(
-    `SELECT item_id, title, category, level FROM courses WHERE ${where} ORDER BY item_id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    `SELECT item_id, COALESCE(NULLIF(draft_content->>'title', ''), title) AS title, category, level,
+            publication_state, draft_content IS NOT NULL AS has_draft
+       FROM courses WHERE ${where} ORDER BY item_id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   );
   const ids = items.map((i) => i.item_id);
   if (ids.length) {
     const tbl = kind === "course" ? "lessons" : "attachments";
     const counts = await query<{ course_id: number; n: number; pending: number }>(
-      `SELECT course_id, count(*)::int AS n, count(*) FILTER (WHERE NOT approved)::int AS pending
+      `SELECT course_id, count(*)::int AS n,
+              count(*) FILTER (WHERE NOT approved${kind === "course" ? " AND publication_state = 'published'" : ""})::int AS pending
          FROM ${tbl} WHERE course_id = ANY($1::int[]) GROUP BY course_id`,
       [ids],
     );
@@ -277,16 +300,19 @@ function renderCourseEditor(
   courseId: number | null,
   values: Partial<Record<keyof z.input<typeof courseSchema>, string | null>> = {},
   error = "",
+  state?: PublicationState,
 ) {
   res.render("admin-course-form", {
     title: courseId === null ? "Tạo khóa học" : "Sửa thông tin khóa học", levels: COURSE_LEVELS,
-    courseId, values, error,
+    courseId, values, error, state,
   });
 }
 
 adminRouter.post("/courses", requireAdminAccess, async (req, res) => {
+  const intent = editorIntent(req);
   const values = readCourseForm(req);
-  const input = courseSchema.safeParse(values);
+  const publish = intent === "publish";
+  const input = (publish ? courseSchema : courseDraftSchema).safeParse(values);
   if (!input.success) {
     return renderCourseEditor(res.status(400), null, values, input.error.issues[0].message);
   }
@@ -295,21 +321,28 @@ adminRouter.post("/courses", requireAdminAccess, async (req, res) => {
   // Older databases may already have locally inserted negative IDs.
   for (;;) {
     const [course] = await query<{ item_id: number }>(
-      `INSERT INTO courses (item_id, title, type, level, description, category, topics, instructor, link, platform)
-         VALUES (nextval('authored_course_ids'), $1, 'Khóa học', $2, $3, $4, $5, $6, $7, 'IT Learning')
+      `INSERT INTO courses (item_id, title, type, level, description, category, topics, instructor, link, platform,
+                            publication_state, draft_content)
+         VALUES (nextval('authored_course_ids'), $1, 'Khóa học', $2, $3, $4, $5, $6, $7, 'IT Learning', $8, $9)
        ON CONFLICT (item_id) DO NOTHING RETURNING item_id`,
-      [title, level, description, category, topics || null, instructor || null, link || null],
+      [title || "Khóa học chưa đặt tên", level || null, description || null, category || null,
+        topics || null, instructor || null, link || null, publish ? "published" : "draft", publish ? null : input.data],
     );
-    if (course) return res.redirect(303, "/admin/courses/" + course.item_id + "?created=1");
+    if (course) {
+      const url = "/admin/courses/" + course.item_id;
+      return res.redirect(303, url + (intent === "preview" ? "/preview" : publish ? "?created=1" : "?courseDraft=1"));
+    }
   }
 });
 
 async function findCatalogItem(id: number, kind: "course" | "doc") {
   if (!Number.isInteger(id) || id < -2147483648 || id > 2147483647) return null;
-  type ManagedItem = Record<keyof z.input<typeof courseSchema>, string | null> &
-    { item_id: number; title: string; type: string };
+  type ManagedItem = Record<keyof CourseDraft, string | null> &
+    { item_id: number; title: string; type: string; platform: string | null; publication_state: PublicationState;
+      draft_content: CourseDraft | null };
   const [item] = await query<ManagedItem>(
-    `SELECT item_id, title, type, category, level, description, topics, instructor, link
+    `SELECT item_id, title, type, category, level, description, topics, instructor, link, platform,
+            publication_state, draft_content
        FROM courses WHERE item_id = $1 AND type = $2`,
     [id, kind === "course" ? "Khóa học" : "Tài liệu"],
   );
@@ -319,26 +352,46 @@ async function findCatalogItem(id: number, kind: "course" | "doc") {
 adminRouter.get("/courses/:id/edit", requireAdminAccess, async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
-  renderCourseEditor(res, course.item_id, course);
+  renderCourseEditor(res, course.item_id, course.draft_content ?? course, "", course.publication_state);
 });
 
 adminRouter.post("/courses/:id/edit", requireAdminAccess, async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const values = readCourseForm(req);
-  const input = courseSchema.safeParse(values);
+  const intent = editorIntent(req);
+  const publish = intent === "publish";
+  const input = (publish ? courseSchema : courseDraftSchema).safeParse(values);
   if (!input.success) {
-    return renderCourseEditor(res.status(400), course.item_id, values, input.error.issues[0].message);
+    return renderCourseEditor(res.status(400), course.item_id, values, input.error.issues[0].message, course.publication_state);
   }
   const { title, category, level, description, instructor, topics, link } = input.data;
-  const [updated] = await query(
-    `UPDATE courses SET title = $2, category = $3, level = $4, description = $5,
-            instructor = $6, topics = $7, link = $8, admin_edited = true
-       WHERE item_id = $1 AND type = 'Khóa học' RETURNING item_id`,
-    [course.item_id, title, category, level, description, instructor || null, topics || null, link || null],
-  );
+  const [updated] = publish
+    ? await query(
+        `UPDATE courses SET title = $2, category = $3, level = $4, description = $5,
+                instructor = $6, topics = $7, link = $8, admin_edited = true,
+                publication_state = 'published', draft_content = NULL
+           WHERE item_id = $1 AND type = 'Khóa học' RETURNING item_id`,
+        [course.item_id, title, category, level, description, instructor || null, topics || null, link || null],
+      )
+    : await query(
+        "UPDATE courses SET draft_content = $2, admin_edited = true WHERE item_id = $1 AND type = 'Khóa học' RETURNING item_id",
+        [course.item_id, input.data],
+      );
   if (!updated) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
-  res.redirect(303, "/admin/courses/" + course.item_id + "?courseSaved=1");
+  const url = "/admin/courses/" + course.item_id;
+  res.redirect(303, url + (intent === "preview" ? "/preview" : publish ? "?courseSaved=1" : "?courseDraft=1"));
+});
+
+adminRouter.post("/courses/:id/hide", requireAdminAccess, async (req, res) => {
+  const course = await findCatalogItem(Number(req.params.id), "course");
+  if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
+  await query(
+    `UPDATE courses SET publication_state = 'hidden', admin_edited = true
+      WHERE item_id = $1 AND type = 'Khóa học' AND publication_state = 'published'`,
+    [course.item_id],
+  );
+  res.redirect(303, "/admin/courses/" + course.item_id + "?courseHidden=1");
 });
 
 async function renderManage(
@@ -356,7 +409,9 @@ async function renderManage(
     attachments: unknown[] = [];
   if (kind === "course") {
     lessons = await query(
-      `SELECT id, title, youtube_id, approved, body_markdown IS NOT NULL AS has_reading
+      `SELECT id, COALESCE(NULLIF(draft_content->>'title', ''), title) AS title, youtube_id, approved,
+              publication_state, draft_content IS NOT NULL AS has_draft,
+              body_markdown IS NOT NULL OR NULLIF(btrim(draft_content->>'markdown'), '') IS NOT NULL AS has_reading
          FROM lessons WHERE course_id = $1 ORDER BY approved DESC, sort_order NULLS LAST, id`,
       [id],
     );
@@ -368,17 +423,21 @@ async function renderManage(
     );
   }
   res.render("admin-manage", {
-    title: course.title, kind, course, lessons, attachments, lessonForm,
+    title: course.draft_content?.title || course.title, kind, course, lessons, attachments, lessonForm,
     notice: req.method !== "GET" ? "" : req.query.created === "1" ? "Đã tạo khóa học. Bạn có thể thêm bài học bên dưới."
-      : req.query.courseSaved === "1" ? "Đã lưu thông tin khóa học." : "",
+      : req.query.courseSaved === "1" ? "Đã xuất bản khóa học."
+      : req.query.courseDraft === "1" ? "Đã lưu bản nháp khóa học."
+      : req.query.courseHidden === "1" ? "Đã ẩn khóa học." : "",
     lessonNotice: req.query.added === "1" ? "Đã đăng bài học." :
-      req.query.lessonSaved === "1" ? "Đã lưu nội dung bài học." : "",
+      req.query.lessonSaved === "1" ? "Đã xuất bản bài học." :
+      req.query.lessonDraft === "1" ? "Đã lưu bản nháp bài học." :
+      req.query.lessonHidden === "1" ? "Đã ẩn bài học. Tiến độ đã lưu được giữ lại." : "",
   });
 }
 adminRouter.get("/courses/:id", requireAdminAccess, (req, res) => renderManage(req, res, "course"));
 adminRouter.get("/docs/:id", requireAdminAccess, (req, res) => renderManage(req, res, "doc"));
 
-function readLessonForm(req: Request, allowDefaultTitle = false) {
+function readLessonForm(req: Request, publish: boolean, allowDefaultTitle = false) {
   const values = {
     title: formText(req.body?.title),
     markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
@@ -386,12 +445,13 @@ function readLessonForm(req: Request, allowDefaultTitle = false) {
   };
   const hasReading = values.markdown.trim().length > 0;
   const ytId = parseYouTubeId(values.url);
-  const input = lessonSchema.safeParse({
-    ...values, title: values.title || (allowDefaultTitle && ytId && !hasReading ? "Bài học video" : ""),
+  const input = lessonDraftSchema.safeParse({
+    ...values, title: values.title || (publish && allowDefaultTitle && ytId && !hasReading ? "Bài học video" : ""),
   });
-  if (!input.success || (values.url && !ytId) || (!hasReading && !ytId)) {
+  if (!input.success || (publish && (!input.data.title || (values.url && !ytId) || (!hasReading && !ytId)))) {
     const error = !input.success ? input.error.issues[0].message
-      : values.url ? "Link YouTube không hợp lệ." : "Nhập nội dung bài đọc hoặc link YouTube.";
+      : !input.data.title ? "Vui lòng nhập tên bài học."
+      : values.url && !ytId ? "Link YouTube không hợp lệ." : "Nhập nội dung bài đọc hoặc link YouTube.";
     return { values, error, lesson: null };
   }
   const { title, markdown } = input.data;
@@ -401,14 +461,20 @@ function readLessonForm(req: Request, allowDefaultTitle = false) {
 adminRouter.post("/courses/:id/lessons", requireAdminAccess, async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
-  const input = readLessonForm(req, true);
+  const intent = editorIntent(req);
+  const publish = intent === "publish";
+  const input = readLessonForm(req, publish, req.body?.intent === undefined);
   if (!input.lesson) return renderManage(req, res.status(400), "course", course, input);
   const { title, markdown, ytId } = input.lesson;
-  await query(
-    "INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved) VALUES ($1,$2,$3,$4,true)",
-    [course.item_id, title, ytId, markdown],
+  const [lesson] = await query<{ id: number }>(
+    `INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved, publication_state, draft_content)
+     VALUES ($1,$2,$3,$4,true,$5,$6) RETURNING id`,
+    [course.item_id, title || "Bài học chưa đặt tên", publish ? ytId : null, publish ? markdown : null,
+      publish ? "published" : "draft", publish ? null : input.values],
   );
-  res.redirect(303, "/admin/courses/" + course.item_id + "?added=1#bai-hoc");
+  const url = "/admin/courses/" + course.item_id;
+  res.redirect(303, url + (intent === "preview" ? "/lessons/" + lesson.id + "/preview" :
+    publish ? "?added=1#bai-hoc" : "?lessonDraft=1#bai-hoc"));
 });
 
 const lessonIdSchema = z.number().int().positive().max(2147483647);
@@ -417,9 +483,9 @@ async function findManagedLesson(req: Request, res: Response) {
   const course = await findCatalogItem(Number(req.params.id), "course");
   const id = lessonIdSchema.safeParse(Number(req.params.lessonId));
   if (course && id.success) {
-    const [lesson] = await query<{ id: number; title: string; body_markdown: string | null;
-      youtube_id: string | null; sql_fixture_key: string | null }>(
-      "SELECT id, title, body_markdown, youtube_id, sql_fixture_key FROM lessons WHERE course_id = $1 AND id = $2",
+    const [lesson] = await query<ManagedLesson>(
+      `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content
+        FROM lessons WHERE course_id = $1 AND id = $2`,
       [course.item_id, id.data],
     );
     if (lesson) return { course, lesson };
@@ -428,32 +494,110 @@ async function findManagedLesson(req: Request, res: Response) {
   return null;
 }
 
+interface ManagedLesson {
+  id: number;
+  title: string;
+  body_markdown: string | null;
+  youtube_id: string | null;
+  sql_fixture_key: string | null;
+  approved: boolean;
+  publication_state: PublicationState;
+  draft_content: LessonDraft | null;
+}
+
+function editableLesson(lesson: ManagedLesson) {
+  return lesson.draft_content ?? {
+    title: lesson.title, markdown: lesson.body_markdown || "",
+    url: lesson.youtube_id ? "https://youtu.be/" + lesson.youtube_id : "",
+  };
+}
+
 adminRouter.get("/courses/:id/lessons/:lessonId/edit", requireAdminAccess, async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (!item) return;
   const { course, lesson } = item;
-  res.render("admin-lesson-edit", { title: "Sửa bài học", course, lesson, error: "", values: {
-    title: lesson.title, markdown: lesson.body_markdown || "",
-    url: lesson.youtube_id ? "https://youtu.be/" + lesson.youtube_id : "",
-  } });
+  res.render("admin-lesson-edit", { title: "Sửa bài học", course, lesson, error: "", values: editableLesson(lesson) });
 });
 
 adminRouter.post("/courses/:id/lessons/:lessonId/edit", requireAdminAccess, async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (!item) return;
   const { course, lesson } = item;
-  const input = readLessonForm(req);
+  const intent = editorIntent(req);
+  const publish = intent === "publish";
+  const input = readLessonForm(req, publish);
   if (!input.lesson) return res.status(400).render("admin-lesson-edit", {
     title: "Sửa bài học", course, lesson, values: input.values, error: input.error,
   });
   const { title, markdown, ytId } = input.lesson;
-  const [updated] = await query(
-    `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true
-       WHERE course_id = $1 AND id = $2 RETURNING id`,
-    [course.item_id, lesson.id, title, markdown, ytId],
-  );
+  const [updated] = publish
+    ? await query(
+        `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true,
+                approved = true, publication_state = 'published', draft_content = NULL
+           WHERE course_id = $1 AND id = $2 RETURNING id`,
+        [course.item_id, lesson.id, title, markdown, ytId],
+      )
+    : await query(
+        `UPDATE lessons SET draft_content = $3, admin_edited = true,
+                publication_state = CASE WHEN NOT approved AND publication_state = 'published'
+                                         THEN 'draft' ELSE publication_state END
+           WHERE course_id = $1 AND id = $2 RETURNING id`,
+        [course.item_id, lesson.id, input.values],
+      );
   if (!updated) return res.status(404).render("error", { title: "404", message: "Không tìm thấy bài học trong khóa này." });
-  res.redirect(303, "/admin/courses/" + course.item_id + "?lessonSaved=1#bai-hoc");
+  const url = "/admin/courses/" + course.item_id;
+  res.redirect(303, url + (intent === "preview" ? "/lessons/" + lesson.id + "/preview" :
+    publish ? "?lessonSaved=1#bai-hoc" : "?lessonDraft=1#bai-hoc"));
+});
+
+function renderContentPreview(
+  res: Response,
+  course: NonNullable<Awaited<ReturnType<typeof findCatalogItem>>>,
+  lessons: ManagedLesson[],
+  singleLesson = false,
+) {
+  const draft = { ...course, ...course.draft_content };
+  const previewCourse = { ...draft, title: draft.title || "Khóa học chưa đặt tên" };
+  const previewLessons = lessons.map((lesson) => {
+    const values = editableLesson(lesson);
+    const reading = lesson.sql_fixture_key ? splitSqlLessonAnswer(values.markdown).lesson : values.markdown;
+    return {
+      id: lesson.id, title: values.title || "Bài học chưa đặt tên", html: renderMd(reading),
+      youtubeId: parseYouTubeId(values.url), state: lesson.publication_state, approved: lesson.approved,
+      hasDraft: Boolean(lesson.draft_content),
+    };
+  });
+  res.set("Cache-Control", "private, no-store").render("admin-content-preview", {
+    title: singleLesson ? "Xem trước bài học" : "Xem trước khóa học",
+    course: previewCourse, lessons: previewLessons, singleLesson,
+  });
+}
+
+adminRouter.get("/courses/:id/preview", requireAdminAccess, async (req, res) => {
+  const course = await findCatalogItem(Number(req.params.id), "course");
+  if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
+  const lessons = await query<ManagedLesson>(
+    `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content
+       FROM lessons WHERE course_id = $1 ORDER BY sort_order NULLS LAST, id`,
+    [course.item_id],
+  );
+  renderContentPreview(res, course, lessons);
+});
+
+adminRouter.get("/courses/:id/lessons/:lessonId/preview", requireAdminAccess, async (req, res) => {
+  const item = await findManagedLesson(req, res);
+  if (item) renderContentPreview(res, item.course, [item.lesson], true);
+});
+
+adminRouter.post("/courses/:id/lessons/:lessonId/hide", requireAdminAccess, async (req, res) => {
+  const item = await findManagedLesson(req, res);
+  if (!item) return;
+  await query(
+    `UPDATE lessons SET publication_state = 'hidden'
+      WHERE course_id = $1 AND id = $2 AND approved AND publication_state = 'published'`,
+    [item.course.item_id, item.lesson.id],
+  );
+  res.redirect(303, "/admin/courses/" + item.course.item_id + "?lessonHidden=1#bai-hoc");
 });
 
 const lessonOrderSchema = z.object({
@@ -533,7 +677,7 @@ adminRouter.get("/pending", requireAdminAccess, async (_req, res) => {
   const [lessons, attachments] = await Promise.all([
     query(`SELECT l.id, l.title, l.youtube_id, l.course_id, c.title AS course_title, u.email AS uploader
              FROM lessons l JOIN courses c ON c.item_id = l.course_id LEFT JOIN users u ON u.id = l.added_by
-            WHERE NOT l.approved ORDER BY l.id`),
+            WHERE NOT l.approved AND l.publication_state = 'published' ORDER BY l.id`),
     query(`SELECT a.id, a.filename, a.mime, a.size, a.course_id, c.title AS course_title, u.email AS uploader
              FROM attachments a JOIN courses c ON c.item_id = a.course_id LEFT JOIN users u ON u.id = a.user_id
             WHERE NOT a.approved ORDER BY a.id`),
@@ -543,7 +687,9 @@ adminRouter.get("/pending", requireAdminAccess, async (_req, res) => {
 
 adminRouter.post("/lessons/:id/approve", requireAdminAccess, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  if (!Number.isNaN(id)) await query("UPDATE lessons SET approved = true WHERE id = $1", [id]);
+  if (!Number.isNaN(id)) await query(
+    "UPDATE lessons SET approved = true WHERE id = $1 AND publication_state = 'published'", [id],
+  );
   res.redirect(backTo(req, "/admin/pending"));
 });
 adminRouter.post("/lessons/:id/delete", requireAdminAccess, async (req, res) => {

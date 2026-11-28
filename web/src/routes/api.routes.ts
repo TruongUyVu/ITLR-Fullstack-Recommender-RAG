@@ -12,6 +12,7 @@ import { renderMd, googleRefs } from "../services/markdown";
 import { extractText, appendCatalogRow } from "../services/dataset";
 import { addClient, broadcast, sendToUser, isOnline } from "../services/realtime";
 import { acceptedFriendIds } from "../services/social";
+import { visibleCourseRecommendations } from "../services/course-catalog";
 
 export const apiRouter = Router();
 apiRouter.use(sqlLabRouter);
@@ -101,7 +102,7 @@ apiRouter.post("/chat", requireAuth, async (req, res) => {
   res.json({
     response: data.response,
     response_html: renderMd(data.response || ""),
-    recommendations: data.recommendations,
+    recommendations: await visibleCourseRecommendations(data.recommendations ?? []),
     intent: data.intent,
     references: googleRefs(message),
     conversation_id: convId ?? null,
@@ -134,17 +135,16 @@ apiRouter.post("/save", requireAuth, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Dữ liệu không hợp lệ." });
   const { course_id, status = "saved", progress = 0 } = parsed.data;
 
-  const exists = await query("SELECT 1 FROM courses WHERE item_id = $1", [course_id]);
-  if (!exists.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
-
   const rows = await query<{ status: string; progress: number }>(
     `INSERT INTO enrollments (user_id, course_id, status, progress, updated_at)
-       VALUES ($1, $2, $3, $4, now())
+       SELECT $1, c.item_id, $3, $4, now() FROM courses c
+        WHERE c.item_id = $2 AND c.publication_state = 'published' FOR SHARE OF c
      ON CONFLICT (user_id, course_id)
        DO UPDATE SET status = EXCLUDED.status, progress = EXCLUDED.progress, updated_at = now()
      RETURNING status, progress`,
     [req.user!.id, course_id, status, progress]
   );
+  if (!rows.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
   res.json({ ok: true, enrollment: rows[0] });
 });
 
@@ -171,7 +171,7 @@ apiRouter.post("/courses/:id/attachments", requireAuth, upload.single("file"), a
   if (Number.isNaN(courseId)) return res.status(400).json({ error: "Khóa học không hợp lệ." });
   if (!req.file) return res.status(400).json({ error: "Chỉ nhận file PDF, DOCX, XLS/XLSX (≤ 10MB)." });
 
-  const exists = await query("SELECT 1 FROM courses WHERE item_id = $1", [courseId]);
+  const exists = await query("SELECT 1 FROM courses WHERE item_id = $1 AND publication_state = 'published'", [courseId]);
   if (!exists.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
 
   const original = utf8name(req.file.originalname);
@@ -206,7 +206,8 @@ apiRouter.get("/download/:id", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(404).send("Not found");
   const rows = await query<{ filename: string; mime: string | null; data: Buffer }>(
-    "SELECT filename, mime, data FROM attachments WHERE id = $1", [id]
+    `SELECT a.filename, a.mime, a.data FROM attachments a JOIN courses c ON c.item_id = a.course_id
+      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).send("Not found");
@@ -219,7 +220,8 @@ apiRouter.get("/attachment/:id/inline", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(404).send("Not found");
   const rows = await query<{ filename: string; mime: string | null; data: Buffer }>(
-    "SELECT filename, mime, data FROM attachments WHERE id = $1", [id]
+    `SELECT a.filename, a.mime, a.data FROM attachments a JOIN courses c ON c.item_id = a.course_id
+      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).send("Not found");
@@ -232,7 +234,8 @@ apiRouter.get("/attachment/:id/text", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(404).json({ error: "Not found" });
   const rows = await query<{ extracted_text: string | null; filename: string }>(
-    "SELECT extracted_text, filename FROM attachments WHERE id = $1", [id]
+    `SELECT a.extracted_text, a.filename FROM attachments a JOIN courses c ON c.item_id = a.course_id
+      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).json({ error: "Not found" });
@@ -392,7 +395,7 @@ apiRouter.post("/courses/:id/lessons", requireAuth, async (req, res) => {
   const ytId = parseYouTubeId(String(req.body?.url || ""));
   const title = String(req.body?.title || "").trim().slice(0, 200) || "Bài học video";
   if (Number.isNaN(courseId) || !ytId) return res.status(400).json({ error: "Link YouTube không hợp lệ." });
-  const exists = await query("SELECT 1 FROM courses WHERE item_id = $1", [courseId]);
+  const exists = await query("SELECT 1 FROM courses WHERE item_id = $1 AND publication_state = 'published'", [courseId]);
   if (!exists.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
   const approved = req.user!.role === "admin";
   const rows = await query<{ id: number }>(
@@ -408,13 +411,17 @@ apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
     return res.status(400).json({ error: "ID không hợp lệ." });
   }
-  const rows = await query<{ course_id: number }>("SELECT course_id FROM lessons WHERE id = $1 AND approved", [id]);
+  const visibleLesson = `SELECT l.course_id FROM lessons l JOIN courses c ON c.item_id = l.course_id
+     WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published'`;
+  const rows = await query<{ course_id: number }>(visibleLesson, [id]);
   if (!rows.length) return res.status(404).json({ error: "Bài học không tồn tại." });
   const undo = req.body?.undo === true || req.body?.undo === "true";
   const courseId = rows[0].course_id;
-  const result = await withCourseProgress(req.user!.id, courseId, (client) =>
-    setLessonCompletion(client, req.user!.id, courseId, id, !undo),
-  );
+  const result = await withCourseProgress(req.user!.id, courseId, async (client) => {
+    const active = await client.query(visibleLesson + " FOR SHARE OF l, c", [id]);
+    return active.rowCount ? setLessonCompletion(client, req.user!.id, courseId, id, !undo) : null;
+  });
+  if (!result) return res.status(404).json({ error: "Bài học không tồn tại." });
   res.json({ ok: true, ...result });
 });
 
@@ -473,7 +480,8 @@ apiRouter.delete("/lessons/:id", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(400).json({ error: "ID không hợp lệ." });
   const rows = await query<{ course_id: number; added_by: number | null }>(
-    "SELECT course_id, added_by FROM lessons WHERE id = $1", [id]
+    `SELECT l.course_id, l.added_by FROM lessons l JOIN courses c ON c.item_id = l.course_id
+      WHERE l.id = $1 AND l.publication_state = 'published' AND c.publication_state = 'published'`, [id]
   );
   const l = rows[0];
   if (!l) return res.status(404).json({ error: "Không tìm thấy." });

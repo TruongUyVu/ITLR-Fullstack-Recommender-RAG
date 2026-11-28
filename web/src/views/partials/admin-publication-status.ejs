@@ -1,0 +1,8 @@
+<% if (state === 'published' && !approved) { %>
+  <span class="badge badge-warn">Chờ duyệt</span>
+<% } else if (state === 'published') { %>
+  <span class="badge badge-course">Đã xuất bản</span>
+<% } else { %>
+  <span class="badge badge-warn"><%= state === 'hidden' ? 'Đã ẩn' : 'Bản nháp' %></span>
+<% } %>
+<% if (hasDraft && state !== 'draft') { %><span class="muted small">Có bản nháp</span><% } %>

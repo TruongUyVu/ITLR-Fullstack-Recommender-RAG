@@ -1,0 +1,50 @@
+<%- include('partials/admin-header') %>
+
+<% const base = '/admin/courses/' + course.item_id; %>
+<div class="admin-head">
+  <h2 class="section-title"><%= title %></h2>
+  <a class="btn-ghost xs" href="<%= base %><%= singleLesson ? '#bai-hoc' : '' %>">Về quản lý khóa học</a>
+</div>
+<p class="admin-privacy">Bản xem trước dành cho quản trị viên. Hiển thị nội dung nháp nếu có.</p>
+<% if (!singleLesson) { %>
+  <article class="course-detail">
+    <%- include('partials/course-introduction', { course }) %>
+    <div class="admin-content-actions">
+      <%- include('partials/admin-publication-status', {
+        state: course.publication_state, approved: true, hasDraft: Boolean(course.draft_content),
+      }) %>
+      <% if (course.link && /^https?:\/\//i.test(course.link)) { %>
+        <a class="btn-ghost xs" href="<%= course.link %>" target="_blank" rel="noopener">Mở tài nguyên</a>
+      <% } %>
+      <a class="btn-ghost xs" href="<%= base %>/edit">Sửa thông tin khóa học</a>
+    </div>
+  </article>
+<% } %>
+<section class="lessons">
+  <h2 class="section-title"><%= singleLesson ? course.title : 'Bài học' %></h2>
+  <% if (!lessons.length) { %><p class="muted">Chưa có bài học nào.</p><% } %>
+  <div class="lesson-list">
+    <% for (const lesson of lessons) { %>
+      <article class="lesson">
+        <div class="admin-head">
+          <strong><%= lesson.title %></strong>
+          <div class="admin-content-actions">
+            <%- include('partials/admin-publication-status', {
+              state: lesson.state, approved: lesson.approved, hasDraft: lesson.hasDraft,
+            }) %>
+            <a class="btn-ghost xs" href="<%= base %>/lessons/<%= lesson.id %>/edit">Sửa bài</a>
+          </div>
+        </div>
+        <% if (lesson.html) { %>
+          <div class="lesson-reading"><div class="lesson-reading-body"><%- lesson.html %></div></div>
+        <% } %>
+        <% if (lesson.youtubeId) { %>
+          <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= lesson.youtubeId %>" title="<%= lesson.title %>" allowfullscreen loading="lazy"></iframe></div>
+        <% } %>
+        <% if (!lesson.html && !lesson.youtubeId) { %><p class="muted small">Bản nháp chưa có bài đọc hoặc video.</p><% } %>
+      </article>
+    <% } %>
+  </div>
+</section>
+
+<%- include('partials/admin-footer') %>

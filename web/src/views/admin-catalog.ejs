@@ -20,7 +20,7 @@
 
 <div class="table-wrap">
 <table class="table">
-  <thead><tr><th>ID</th><th>Tên</th><th>Chuyên mục</th><th>Cấp độ</th><th><%= kind === 'course' ? 'Bài học' : 'Tài liệu' %></th><th>Chờ duyệt</th><th></th></tr></thead>
+  <thead><tr><th>ID</th><th>Tên</th><th>Chuyên mục</th><th>Cấp độ</th><th><%= kind === 'course' ? 'Bài học' : 'Tài liệu' %></th><th>Chờ duyệt</th><% if (kind === 'course') { %><th>Trạng thái</th><% } %><th></th></tr></thead>
   <tbody>
     <% items.forEach(function(it){ %>
       <tr>
@@ -30,12 +30,15 @@
         <td class="muted small"><%= it.level || '' %></td>
         <td><%= it.n %></td>
         <td><% if (it.pending) { %><span class="badge badge-warn"><%= it.pending %></span><% } else { %><span class="muted">0</span><% } %></td>
+        <% if (kind === 'course') { %><td><%- include('partials/admin-publication-status', {
+          state: it.publication_state, approved: true, hasDraft: it.has_draft,
+        }) %></td><% } %>
         <td class="row-actions">
           <a class="btn-primary-sm" href="<%= (kind === 'course' ? '/admin/courses/' : '/admin/docs/') + it.item_id %>"><%= kind === 'course' ? 'Quản lý bài học' : 'Tải tài liệu' %></a>
         </td>
       </tr>
     <% }); %>
-    <% if (!items.length) { %><tr><td colspan="7" class="muted">Không có mục nào khớp.</td></tr><% } %>
+    <% if (!items.length) { %><tr><td colspan="<%= kind === 'course' ? 8 : 7 %>" class="muted">Không có mục nào khớp.</td></tr><% } %>
   </tbody>
 </table>
 </div>

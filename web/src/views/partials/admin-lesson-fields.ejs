@@ -10,4 +10,4 @@
 <label class="admin-field-wide">Nội dung bài đọc <span class="muted small">(hỗ trợ Markdown)</span>
   <textarea name="markdown" rows="8" maxlength="60000"><%= values.markdown %></textarea>
 </label>
-<div class="admin-content-actions admin-field-wide"><button class="btn-primary" type="submit"><%= submitLabel %></button></div>
+<%- include('admin-editor-actions') %>

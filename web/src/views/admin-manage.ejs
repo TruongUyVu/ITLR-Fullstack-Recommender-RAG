@@ -1,23 +1,39 @@
 <%- include('partials/admin-header') %>
 
 <div class="admin-head">
-  <h1 class="page-title"><%= kind === 'course' ? '🎬' : '📚' %> <%= course.title %></h1>
+  <h1 class="page-title"><%= kind === 'course' ? '🎬' : '📚' %> <%= title %></h1>
   <div class="admin-content-actions">
-    <% if (kind === 'course') { %><a class="btn-primary" href="/admin/courses/<%= course.item_id %>/edit">Sửa thông tin khóa học</a><% } %>
+    <% if (kind === 'course') { %>
+      <a class="btn-primary" href="/admin/courses/<%= course.item_id %>/edit">Sửa thông tin khóa học</a>
+      <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/preview">Xem trước khóa học</a>
+    <% } %>
     <a class="btn-ghost xs" href="<%= kind === 'course' ? '/admin/courses' : '/admin/docs' %>">← Danh sách</a>
   </div>
 </div>
 <p class="muted small">
   #<%= course.item_id %> · <%= course.type %> · <%= course.category || '' %><%= course.level ? ' · ' + course.level : '' %>
-  · <a href="/courses/<%= course.item_id %>" target="_blank" rel="noopener">Xem trang người dùng ↗</a>
+  <% if (course.publication_state === 'published') { %>
+    · <a href="/courses/<%= course.item_id %>" target="_blank" rel="noopener">Xem trang người dùng ↗</a>
+  <% } %>
 </p>
 
 <% if (kind === 'course') { %>
+  <div class="admin-content-actions">
+    <%- include('partials/admin-publication-status', {
+      state: course.publication_state, approved: true, hasDraft: Boolean(course.draft_content),
+    }) %>
+    <% if (course.publication_state === 'published') { %>
+      <form action="/admin/courses/<%= course.item_id %>/hide" method="post">
+        <%- include('partials/csrf') %><button class="btn-ghost xs" type="submit">Ẩn khóa học</button>
+      </form>
+    <% } %>
+  </div>
+  <% if (course.publication_state !== 'published') { %><p class="muted small">Sinh viên thấy các bài đã xuất bản sau khi khóa học được xuất bản.</p><% } %>
   <% if (notice) { %><p class="admin-privacy" role="status"><%= notice %></p><% } %>
   <h2 class="section-title">Thêm bài học</h2>
   <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons" method="post" aria-describedby="lesson-content-help">
     <%- include('partials/admin-lesson-fields', {
-      ...lessonForm, submitLabel: 'Đăng bài học', help: 'Nhập bài đọc, link YouTube hoặc cả hai. Bài học được đăng ngay.',
+      ...lessonForm, help: 'Khi xuất bản, bài học cần có nội dung đọc hoặc link YouTube.',
     }) %>
   </form>
 
@@ -27,7 +43,7 @@
   <div<% if (hasOrder) { %> data-order-editor data-save-order-url="/admin/courses/<%= course.item_id %>/lessons/order" data-csrf="<%= csrfToken %>"<% } %>>
   <% if (hasOrder) { %>
     <div class="admin-lesson-order-bar" data-order-actions hidden>
-      <p class="muted small">Kéo tay nắm hoặc dùng nút lên xuống để đổi thứ tự các bài đã đăng.</p>
+      <p class="muted small">Kéo tay nắm hoặc dùng nút lên xuống để đổi thứ tự bài học.</p>
       <div class="admin-content-actions">
         <button class="btn-primary-sm" type="button" data-order-save disabled>Lưu thứ tự</button>
         <button class="btn-ghost xs" type="button" data-order-reset disabled>Hủy thay đổi</button>
@@ -56,11 +72,23 @@
             <% if (l.has_reading) { %>Bài đọc<% } %>
             <% if (l.youtube_id) { %><%= l.has_reading ? ' · ' : '' %><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener">Video YouTube</a><% } %>
           </td>
-          <td><% if (l.approved) { %><span class="badge badge-course">đã đăng</span><% } else { %><span class="badge badge-warn">chờ duyệt (đóng góp)</span><% } %></td>
-          <td class="row-actions">
-            <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/lessons/<%= l.id %>/edit" aria-label="Sửa bài <%= l.title %>">Sửa bài</a>
-            <% if (!l.approved) { %><form action="/admin/lessons/<%= l.id %>/approve" method="post"><%- include('partials/csrf') %><button class="btn-primary-sm">Duyệt</button></form><% } %>
-            <form action="/admin/lessons/<%= l.id %>/delete" method="post" onsubmit="return confirm('Xóa bài học này?')"><%- include('partials/csrf') %><button class="btn-ghost xs danger"><%= l.approved ? 'Xóa' : 'Từ chối' %></button></form>
+          <td><%- include('partials/admin-publication-status', {
+            state: l.publication_state, approved: l.approved, hasDraft: l.has_draft,
+          }) %></td>
+          <td>
+            <div class="row-actions">
+              <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/lessons/<%= l.id %>/edit" aria-label="Sửa bài <%= l.title %>">Sửa bài</a>
+              <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/lessons/<%= l.id %>/preview" aria-label="Xem trước bài <%= l.title %>">Xem trước</a>
+              <% if (l.publication_state === 'published' && !l.approved) { %>
+                <form action="/admin/lessons/<%= l.id %>/approve" method="post"><%- include('partials/csrf') %><button class="btn-primary-sm">Duyệt</button></form>
+              <% } %>
+              <% if (l.publication_state === 'published' && l.approved) { %>
+                <form action="/admin/courses/<%= course.item_id %>/lessons/<%= l.id %>/hide" method="post">
+                  <%- include('partials/csrf') %><button class="btn-ghost xs" aria-label="Ẩn bài <%= l.title %>">Ẩn bài</button>
+                </form>
+              <% } %>
+              <form action="/admin/lessons/<%= l.id %>/delete" method="post" onsubmit="return confirm('Xóa bài học này?')"><%- include('partials/csrf') %><button class="btn-ghost xs danger"><%= l.approved ? 'Xóa' : 'Từ chối' %></button></form>
+            </div>
           </td>
         </tr>
       <% }); %>

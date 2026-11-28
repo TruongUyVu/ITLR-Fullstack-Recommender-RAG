@@ -46,7 +46,7 @@ export async function recomputeProgress(client: Connection, userId: number, cour
     `SELECT count(*)::int AS total, count(lp.lesson_id)::int AS done
        FROM lessons l
        LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id AND lp.user_id = $1
-      WHERE l.course_id = $2 AND l.approved`,
+      WHERE l.course_id = $2 AND l.approved AND l.publication_state = 'published'`,
     [userId, courseId],
   );
   const { status, progress } = summarizeLessonProgress(total, done);

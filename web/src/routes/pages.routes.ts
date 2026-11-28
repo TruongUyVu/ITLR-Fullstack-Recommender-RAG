@@ -7,7 +7,7 @@ import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
 import { getSeededSqlLab, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
-import { COURSE_LEVELS } from "../services/course-catalog";
+import { COURSE_LEVELS, visibleCourseRecommendations } from "../services/course-catalog";
 
 export const pagesRouter = Router();
 
@@ -24,42 +24,34 @@ interface Course {
   link: string;
 }
 
-async function withEditedCourseDetails(items: RecItem[]) {
-  if (!items.length) return items;
-  const edited = await query<RecItem>(
-    `SELECT item_id, title, type, level, description, category, topics, instructor, platform, link
-       FROM courses WHERE admin_edited AND item_id = ANY($1::int[])`,
-    [items.map((item) => item.item_id)],
-  );
-  const byId = new Map(edited.map((item) => [item.item_id, item]));
-  return items.map((item) => ({ ...item, ...byId.get(item.item_id) }));
-}
-
 async function savedIdSet(userId?: number): Promise<Set<number>> {
   if (!userId) return new Set<number>();
   const rows = await query<{ course_id: number }>(
-    "SELECT course_id FROM enrollments WHERE user_id = $1",
+    `SELECT course_id FROM enrollments e JOIN courses c ON c.item_id = e.course_id
+       WHERE e.user_id = $1 AND c.publication_state = 'published'`,
     [userId],
   );
   return new Set(rows.map((r) => r.course_id));
 }
 
 async function getStudy(userId: number) {
-  const enrollments = await query<Course & { status: string; progress: number; total: number; done: number }>(
-    `SELECT c.*, e.status, e.progress, lp.total, lp.done
+  const enrollments = await query<Course & { status: string; progress: number; total: number; done: number; tracked: boolean }>(
+    `SELECT c.*, e.status, e.progress, lp.total, lp.done, lp.tracked
        FROM enrollments e JOIN courses c ON c.item_id = e.course_id
        CROSS JOIN LATERAL (
-         SELECT count(*)::int AS total, count(p.lesson_id)::int AS done
+         SELECT count(*) FILTER (WHERE l.publication_state = 'published')::int AS total,
+                count(p.lesson_id) FILTER (WHERE l.publication_state = 'published')::int AS done,
+                count(p.lesson_id) > 0 AS tracked
            FROM lessons l
            LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = e.user_id
-          WHERE c.item_id < -1 AND l.course_id = c.item_id AND l.approved
+          WHERE l.course_id = c.item_id AND l.approved
        ) lp
-      WHERE e.user_id = $1
+      WHERE e.user_id = $1 AND c.publication_state = 'published'
       ORDER BY e.updated_at DESC`,
     [userId],
   );
-  const saved = enrollments.map(({ total, done, ...course }) =>
-    total ? { ...course, ...summarizeLessonProgress(total, done) } : course,
+  const saved = enrollments.map(({ total, done, tracked, ...course }) =>
+    tracked || (course.item_id < -1 && total > 0) ? { ...course, ...summarizeLessonProgress(total, done) } : course,
   );
 
   let forYou: RecItem[] = [];
@@ -68,7 +60,7 @@ async function getStudy(userId: number) {
     const personas = await recommender.personas();
     const persona = personas[0]?.uid ?? 0;
     const interested = saved.map((c) => c.item_id);
-    forYou = await withEditedCourseDetails((await recommender.forYou(persona, interested)).recs.slice(0, 8));
+    forYou = (await visibleCourseRecommendations((await recommender.forYou(persona, interested)).recs)).slice(0, 8);
   } catch {
     recError = true;
   }
@@ -79,7 +71,8 @@ async function getStudy(userId: number) {
 pagesRouter.get("/", requireAuth, async (req, res) => {
   const [categories, study] = await Promise.all([
     query<{ category: string; n: number }>(
-      "SELECT category, count(*)::int AS n FROM courses WHERE category IS NOT NULL GROUP BY category ORDER BY n DESC, category LIMIT 8",
+      `SELECT category, count(*)::int AS n FROM courses WHERE category IS NOT NULL
+        AND publication_state = 'published' GROUP BY category ORDER BY n DESC, category LIMIT 8`,
     ),
     getStudy(req.user!.id),
   ]);
@@ -105,7 +98,7 @@ pagesRouter.get("/search", async (req, res) => {
     const page = Math.max(1, Math.min(100000, parseInt(param("page"), 10) || 1));
     const items = await query<Course>(
       `SELECT * FROM courses
-        WHERE ($1 = '' OR type = $1) AND ($2 = '' OR level = $2)
+        WHERE publication_state = 'published' AND ($1 = '' OR type = $1) AND ($2 = '' OR level = $2)
         ORDER BY item_id LIMIT $3 OFFSET $4`,
       [type, level, pageSize + 1, (page - 1) * pageSize],
     );
@@ -120,7 +113,8 @@ pagesRouter.get("/search", async (req, res) => {
   // Match current course details even when the recommender predates an admin edit.
   const localItems = await query<Course>(
     `SELECT * FROM courses
-      WHERE (item_id < 0 OR admin_edited) AND strpos(lower(concat_ws(' ', title, category, topics)), lower($1)) > 0
+      WHERE publication_state = 'published' AND (item_id < 0 OR admin_edited)
+        AND strpos(lower(concat_ws(' ', title, category, topics)), lower($1)) > 0
         AND ($2 = '' OR type = $2) AND ($3 = '' OR level = $3)
       ORDER BY item_id LIMIT 24`,
     [q, type, level],
@@ -128,7 +122,7 @@ pagesRouter.get("/search", async (req, res) => {
   try {
     const data = await recommender.search(q, type || null, minPct);
     const localIds = new Set(localItems.map((item) => item.item_id));
-    data.results = await withEditedCourseDetails(data.results.filter((item) => !localIds.has(item.item_id)));
+    data.results = await visibleCourseRecommendations(data.results.filter((item) => !localIds.has(item.item_id)));
     if (level)
       data.results = data.results.filter((r) => (r.level || "").normalize("NFC") === level);
     res.render("search", { title: `Tìm: ${q}`, data, recError: false, localItems, ...base });
@@ -142,7 +136,8 @@ pagesRouter.get("/courses/:id", async (req, res) => {
   if (Number.isNaN(id))
     return res.status(404).render("error", { title: "404", message: "Khóa học không tồn tại." });
 
-  const rows = await query<Course>("SELECT * FROM courses WHERE item_id = $1", [id]);
+  res.set("Cache-Control", "private, no-store");
+  const rows = await query<Course>("SELECT * FROM courses WHERE item_id = $1 AND publication_state = 'published'", [id]);
   const course = rows[0];
   if (!course)
     return res
@@ -151,16 +146,17 @@ pagesRouter.get("/courses/:id", async (req, res) => {
 
   let related: RecItem[] = [];
   try {
-    const items = (await recommender.search(course.title, null, 88)).results
-      .filter((r) => r.item_id !== id)
-      .slice(0, 4);
-    related = await withEditedCourseDetails(items);
+    const items = (await recommender.search(course.title, null, 88)).results.filter((r) => r.item_id !== id);
+    related = (await visibleCourseRecommendations(items)).slice(0, 4);
   } catch {}
 
-  let enrollment: { status: string; progress: number } | null = null;
+  let enrollment: { status: string; progress: number; tracked?: boolean } | null = null;
   if (req.user) {
-    const er = await query<{ status: string; progress: number }>(
-      "SELECT status, progress FROM enrollments WHERE user_id = $1 AND course_id = $2",
+    const er = await query<{ status: string; progress: number; tracked: boolean }>(
+      `SELECT status, progress, EXISTS (
+         SELECT 1 FROM lesson_progress lp JOIN lessons l ON l.id = lp.lesson_id
+          WHERE lp.user_id = $1 AND l.course_id = $2 AND l.approved
+       ) AS tracked FROM enrollments WHERE user_id = $1 AND course_id = $2`,
       [req.user.id, id],
     );
     enrollment = er[0] || null;
@@ -175,7 +171,8 @@ pagesRouter.get("/courses/:id", async (req, res) => {
   const lessons = await query<LessonRow>(
     `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
             EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
-       FROM lessons l WHERE l.course_id = $1 AND l.approved ORDER BY l.sort_order NULLS LAST, l.id`,
+       FROM lessons l WHERE l.course_id = $1 AND l.approved AND l.publication_state = 'published'
+      ORDER BY l.sort_order NULLS LAST, l.id`,
     [id, req.user?.id ?? 0],
   );
   const labs = lessons.map((lesson) => getSeededSqlLab(lesson.sql_fixture_key));
@@ -196,7 +193,9 @@ pagesRouter.get("/courses/:id", async (req, res) => {
   const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
   const validDrafts = drafts.filter((draft) => labByLesson.get(draft.lesson_id)?.examples[draft.example_index]);
-  if (hasLessonStats) res.set("Cache-Control", "private, no-store");
+  if (enrollment && (enrollment.tracked || (id < -1 && lessons.length))) {
+    enrollment = summarizeLessonProgress(lessons.length, lessons.filter((lesson) => lesson.done).length);
+  }
   res.render("course", {
     title: course.title,
     course,

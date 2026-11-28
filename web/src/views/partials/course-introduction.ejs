@@ -1,0 +1,17 @@
+<div class="card-badges">
+  <span class="badge <%= course.type==='Tài liệu' ? 'badge-doc' : 'badge-course' %>"><%= course.type %></span>
+  <% if (course.level) { %><span class="badge badge-level"><%= course.level %></span><% } %>
+  <% if (course.category) { %><span class="badge badge-cat"><%= course.category %></span><% } %>
+</div>
+<h1><%= course.title %></h1>
+<% if (course.instructor || course.platform) { %>
+  <p class="meta"><% if (course.instructor) { %>👤 <%= course.instructor %><% } %><% if (course.platform) { %><%= course.instructor ? ' · ' : '' %>🌐 <%= course.platform %><% } %></p>
+<% } %>
+<p class="course-desc"><%= course.description %></p>
+<% if (course.topics) { %>
+  <div class="topics">
+    <% course.topics.split(',').map(topic => topic.trim()).filter(Boolean).forEach(topic => { %>
+      <span class="topic"><%= topic %></span>
+    <% }); %>
+  </div>
+<% } %>

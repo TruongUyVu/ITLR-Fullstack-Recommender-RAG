@@ -9,6 +9,7 @@
 <form class="admin-content-form" action="<%= editing ? '/admin/courses/' + courseId + '/edit' : '/admin/courses' %>" method="post">
   <%- include('partials/csrf') %>
   <% if (error) { %><p class="alert admin-field-wide" role="alert"><%= error %></p><% } %>
+  <% if (state === 'published') { %><p class="muted small admin-field-wide">Sinh viên tiếp tục xem bản đang xuất bản khi bạn lưu nháp.</p><% } %>
   <label class="admin-field-wide">Tên khóa học
     <input type="text" name="title" maxlength="200" value="<%= values.title || '' %>" required>
   </label>
@@ -33,10 +34,7 @@
   <label class="admin-field-wide">Link tài nguyên <span class="muted small">(tùy chọn)</span>
     <input type="url" name="link" maxlength="2000" value="<%= values.link || '' %>">
   </label>
-  <div class="admin-content-actions admin-field-wide">
-    <button class="btn-primary" type="submit"><%= editing ? 'Lưu thông tin' : 'Tạo khóa học' %></button>
-    <% if (!editing) { %><span class="muted small">Khóa học xuất hiện trong Khám phá ngay sau khi tạo.</span><% } %>
-  </div>
+  <%- include('partials/admin-editor-actions') %>
 </form>
 
 <%- include('partials/admin-footer') %>
