@@ -2,10 +2,13 @@
 
 <div class="admin-head">
   <h1 class="page-title"><%= kind === 'course' ? '🎬 Khóa học' : '📚 Mục tài liệu' %> (<%= total.toLocaleString('vi-VN') %>)</h1>
-  <a class="btn-ghost xs" href="/admin">← Bảng quản trị</a>
+  <div class="admin-content-actions">
+    <% if (kind === 'course') { %><a class="btn-primary" href="/admin/courses/new">Tạo khóa học</a><% } %>
+    <a class="btn-ghost xs" href="/admin">← Bảng quản trị</a>
+  </div>
 </div>
 <p class="muted small">
-  <%= kind === 'course' ? 'Chọn một khóa học để dán link video YouTube bài giảng.' : 'Chọn một mục tài liệu để tải lên file tài liệu.' %>
+  <%= kind === 'course' ? 'Chọn một khóa học để thêm bài đọc hoặc video YouTube.' : 'Chọn một mục tài liệu để tải lên file tài liệu.' %>
   Cột <b>Chờ duyệt</b> là số đóng góp của người dùng đang chờ bạn phê duyệt.
 </p>
 
@@ -28,7 +31,7 @@
         <td><%= it.n %></td>
         <td><% if (it.pending) { %><span class="badge badge-warn"><%= it.pending %></span><% } else { %><span class="muted">0</span><% } %></td>
         <td class="row-actions">
-          <a class="btn-primary-sm" href="<%= (kind === 'course' ? '/admin/courses/' : '/admin/docs/') + it.item_id %>"><%= kind === 'course' ? 'Dán link' : 'Tải tài liệu' %></a>
+          <a class="btn-primary-sm" href="<%= (kind === 'course' ? '/admin/courses/' : '/admin/docs/') + it.item_id %>"><%= kind === 'course' ? 'Quản lý bài học' : 'Tải tài liệu' %></a>
         </td>
       </tr>
     <% }); %>

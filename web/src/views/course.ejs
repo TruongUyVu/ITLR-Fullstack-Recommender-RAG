@@ -2,6 +2,7 @@
 
 <%# Auto-duyệt đóng góp gắn theo TÀI KHOẢN (role='admin'), không theo cookie admin-passcode. %>
 <% var isContentAdmin = !!(user && user.role === 'admin'); %>
+<% const byLesson = course.item_id < -1 && hasLessonStats; %>
 
 <a class="back" href="/search">Khám phá</a>
 
@@ -12,7 +13,9 @@
     <span class="badge badge-cat"><%= course.category %></span>
   </div>
   <h1><%= course.title %></h1>
-  <p class="meta">👤 <%= course.instructor %> · 🌐 <%= course.platform %></p>
+  <% if (course.instructor || course.platform) { %>
+    <p class="meta"><% if (course.instructor) { %>👤 <%= course.instructor %><% } %><% if (course.platform) { %><%= course.instructor ? ' · ' : '' %>🌐 <%= course.platform %><% } %></p>
+  <% } %>
   <p class="course-desc"><%= course.description %></p>
 
   <% if (course.topics) { %>
@@ -24,7 +27,7 @@
   <% } %>
 
   <div class="course-actions">
-    <% if (hasSqlLabs && user) { %><a class="btn-primary" href="#tien-do">Xem tiến độ khóa học</a><% } %>
+    <% if (hasLessonStats && user) { %><a class="btn-primary" href="#tien-do">Xem tiến độ khóa học</a><% } %>
     <% if (course.link) { %>
       <a class="btn-primary" href="<%= course.link %>" target="_blank" rel="noopener">Mở tài nguyên này →</a>
     <% } %>
@@ -35,8 +38,9 @@
   </div>
 
   <% if (user) { %>
-    <div class="enroll-box" data-course="<%= course.item_id %>">
+    <div class="enroll-box" data-course="<%= course.item_id %>"<% if (byLesson) { %> data-by-lesson<% } %>>
       <h3>Theo dõi học tập</h3>
+      <% if (!byLesson) { %>
       <div class="enroll-row">
         <label>Trạng thái
           <select id="enroll-status">
@@ -49,11 +53,12 @@
       </div>
       <div class="progress"><div class="progress-fill" id="enroll-bar" style="width: <%= enrollment ? enrollment.progress : 0 %>%"></div></div>
       <p class="muted small">Tiến độ tính theo số bài học đã hoàn thành.</p>
+      <% } %>
       <% var isDone = !!(enrollment && (enrollment.status === 'completed' || enrollment.progress >= 100)); %>
       <div class="enroll-actions">
-        <button class="btn-primary" id="enroll-save"><%= enrollment ? 'Cập nhật' : 'Lưu khóa học' %></button>
-        <button class="btn-ghost <%= isDone ? 'is-done' : '' %>" id="enroll-complete" <%= isDone ? 'disabled' : '' %>><%= isDone ? '✓ Đã hoàn thành khóa học' : '✓ Đánh dấu hoàn thành' %></button>
-        <% if (enrollment) { %><button class="btn-ghost" id="enroll-remove">Bỏ lưu</button><% } %>
+        <button class="btn-primary" id="enroll-save"<% if (byLesson && enrollment) { %> disabled<% } %>><%= enrollment ? (byLesson ? '✓ Đã lưu khóa học' : 'Cập nhật') : 'Lưu khóa học' %></button>
+        <% if (!byLesson) { %><button class="btn-ghost <%= isDone ? 'is-done' : '' %>" id="enroll-complete" <%= isDone ? 'disabled' : '' %>><%= isDone ? '✓ Đã hoàn thành khóa học' : '✓ Đánh dấu hoàn thành' %></button><% } %>
+        <% if (byLesson || enrollment) { %><button class="btn-ghost" id="enroll-remove"<% if (!enrollment) { %> hidden<% } %>>Bỏ lưu</button><% } %>
         <span id="enroll-msg" class="muted"></span>
       </div>
     </div>
@@ -62,7 +67,7 @@
   <% } %>
 </article>
 
-<% if (hasSqlLabs && user) { %><%- include('partials/course-lesson-stats', { lessons }) %><% } %>
+<% if (hasLessonStats && user) { %><%- include('partials/course-lesson-stats', { lessons, hasSqlLabs }) %><% } %>
 
 <section class="lessons" id="bai-hoc">
   <h2 class="section-title">Bài học</h2>
@@ -91,7 +96,7 @@
       <% }); %>
     </div>
   <% } else { %>
-    <p class="muted">Chưa có bài học nào. Bạn có thể đóng góp video bên dưới.</p>
+    <p class="muted">Chưa có bài học nào.</p>
   <% } %>
   <% if (user) { %>
     <form id="lesson-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="<%= isContentAdmin ? '1' : '0' %>">

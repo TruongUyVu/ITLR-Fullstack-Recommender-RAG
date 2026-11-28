@@ -13,7 +13,7 @@ async function sync() {
   try {
     await client.query("BEGIN");
     await client.query(
-      "CREATE TEMP TABLE courses_stage (LIKE courses INCLUDING DEFAULTS) ON COMMIT DROP",
+      "CREATE TEMP TABLE courses_stage (LIKE courses INCLUDING DEFAULTS, CHECK (item_id >= 0)) ON COMMIT DROP",
     );
     const ingest = client.query(
       copyFrom(`COPY courses_stage (${COLS}) FROM STDIN WITH (FORMAT csv, HEADER true)`),

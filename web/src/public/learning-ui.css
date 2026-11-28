@@ -470,6 +470,39 @@ body.admin-shell::before {
 .admin-shell .admin-nav > a[aria-current] { background: var(--brand-50); color: var(--brand-700); }
 .admin-shell .admin-nav .btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--line); }
 .admin-shell .admin-nav .btn-ghost:hover { background: var(--brand-50); color: var(--brand-700); }
+.admin-content-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 12px 0 24px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.admin-content-form label { display: block; font-weight: 650; }
+.admin-content-form label span { font-weight: 400; }
+.admin-content-form :is(input:not([type=hidden]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.admin-content-form textarea { resize: vertical; }
+.admin-content-form > p { margin: 0; }
+.admin-field-wide { grid-column: 1 / -1; }
+.admin-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.admin-shell #bai-hoc { scroll-margin-top: 103px; }
+@media (max-width: 600px) {
+  .admin-content-form { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 1120px) {
   .learning-app { grid-template-columns: 199px minmax(0, 1fr); }
@@ -549,6 +582,7 @@ body.admin-shell::before {
 }
 .course-lesson-stats,
 .lesson[id^="bai-"] { scroll-margin-top: 78px; }
+.enroll-actions > [hidden] { display: none; }
 .course-stats-header,
 .course-stats-row,
 .course-stats-actions { display: flex; align-items: center; gap: 10px 16px; }

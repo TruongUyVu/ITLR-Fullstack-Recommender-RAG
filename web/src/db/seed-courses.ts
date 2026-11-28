@@ -9,17 +9,19 @@ const CSV = process.env.ITEMS_CSV || join(__dirname, "..", "..", "..", "data", "
 async function seed() {
   const client = await pool.connect();
   try {
+    await client.query("BEGIN");
     const { rows } = await client.query("SELECT count(*)::int AS n FROM courses WHERE item_id >= 0");
     const n = rows[0].n as number;
     const force = process.argv.includes("--force") || process.env.FORCE === "1";
 
     if (n > 0 && !force) {
+      await client.query("COMMIT");
       console.log(`[seed] courses đã có ${n} dòng — bỏ qua. Nạp lại: npm run seed -- --force`);
       return;
     }
     if (n > 0) {
-      await client.query("TRUNCATE courses CASCADE");
-      console.log("[seed] Đã TRUNCATE courses (force).");
+      await client.query("DELETE FROM courses WHERE item_id >= 0");
+      console.log("[seed] Nạp lại danh mục CSV, giữ các khóa được tạo trên web.");
     }
 
     const ingest = client.query(
@@ -31,7 +33,11 @@ async function seed() {
     await pipeline(createReadStream(CSV), ingest);
 
     const after = await client.query("SELECT count(*)::int AS n FROM courses");
+    await client.query("COMMIT");
     console.log(`[seed] Đã nạp ${after.rows[0].n} courses từ ${CSV}`);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
   } finally {
     client.release();
     await pool.end();

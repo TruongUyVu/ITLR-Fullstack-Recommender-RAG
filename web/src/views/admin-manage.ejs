@@ -10,15 +10,25 @@
 </p>
 
 <% if (kind === 'course') { %>
-  <h2 class="section-title">➕ Dán link YouTube bài giảng</h2>
-  <form class="admin-addform" action="/admin/courses/<%= course.item_id %>/lessons" method="post">
+  <% if (notice) { %><p class="admin-privacy" role="status"><%= notice %></p><% } %>
+  <h2 class="section-title">Thêm bài học</h2>
+  <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons" method="post" aria-describedby="lesson-content-help">
     <%- include('partials/csrf') %>
-    <input type="text" name="title" placeholder="Tên bài học (tùy chọn)">
-    <input type="url" name="url" placeholder="https://youtu.be/... hoặc link YouTube" required>
-    <button class="btn-primary" type="submit">Thêm bài học</button>
+    <% if (lessonForm.error) { %><p class="alert admin-field-wide" role="alert"><%= lessonForm.error %></p><% } %>
+    <p class="muted small admin-field-wide" id="lesson-content-help">Nhập bài đọc, link YouTube hoặc cả hai. Bài học được đăng ngay.</p>
+    <label>Tên bài học
+      <input type="text" name="title" maxlength="200" value="<%= lessonForm.values.title %>" required>
+    </label>
+    <label>Link YouTube
+      <input type="url" name="url" maxlength="2000" placeholder="https://youtu.be/…" value="<%= lessonForm.values.url %>">
+    </label>
+    <label class="admin-field-wide">Nội dung bài đọc <span class="muted small">(hỗ trợ Markdown)</span>
+      <textarea name="markdown" rows="8" maxlength="60000"><%= lessonForm.values.markdown %></textarea>
+    </label>
+    <div class="admin-content-actions admin-field-wide"><button class="btn-primary" type="submit">Đăng bài học</button></div>
   </form>
 
-  <h2 class="section-title">Bài học hiện có (<%= lessons.length %>)</h2>
+  <h2 class="section-title" id="bai-hoc">Bài học hiện có (<%= lessons.length %>)</h2>
   <div class="table-wrap">
   <table class="table">
     <thead><tr><th>#</th><th>Tên</th><th>Nội dung</th><th>Trạng thái</th><th></th></tr></thead>
@@ -27,7 +37,10 @@
         <tr>
           <td class="muted small"><%= i+1 %></td>
           <td><%= l.title %></td>
-          <td class="muted small"><% if (l.youtube_id) { %><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener"><%= l.youtube_id %></a><% } else { %>Bài đọc<% } %></td>
+          <td class="muted small">
+            <% if (l.has_reading) { %>Bài đọc<% } %>
+            <% if (l.youtube_id) { %><%= l.has_reading ? ' · ' : '' %><a href="https://youtu.be/<%= l.youtube_id %>" target="_blank" rel="noopener">Video YouTube</a><% } %>
+          </td>
           <td><% if (l.approved) { %><span class="badge badge-course">đã đăng</span><% } else { %><span class="badge badge-warn">chờ duyệt (đóng góp)</span><% } %></td>
           <td class="row-actions">
             <% if (!l.approved) { %><form action="/admin/lessons/<%= l.id %>/approve" method="post"><%- include('partials/csrf') %><button class="btn-primary-sm">Duyệt</button></form><% } %>

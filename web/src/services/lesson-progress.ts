@@ -34,6 +34,13 @@ export async function withCourseProgress<T>(
   }
 }
 
+export function summarizeLessonProgress(total: number, done: number) {
+  const completed = total > 0 && done === total;
+  const progress = completed ? 100 : total ? Math.min(99, Math.round((done / total) * 100)) : 0;
+  const status = completed ? "completed" : done > 0 ? "in_progress" : "saved";
+  return { status, progress };
+}
+
 export async function recomputeProgress(client: Connection, userId: number, courseId: number) {
   const { rows: [{ total, done }] } = await client.query<{ total: number; done: number }>(
     `SELECT count(*)::int AS total, count(lp.lesson_id)::int AS done
@@ -42,8 +49,7 @@ export async function recomputeProgress(client: Connection, userId: number, cour
       WHERE l.course_id = $2 AND l.approved`,
     [userId, courseId],
   );
-  const progress = total ? Math.round((done / total) * 100) : 0;
-  const status = progress === 100 ? "completed" : progress > 0 ? "in_progress" : "saved";
+  const { status, progress } = summarizeLessonProgress(total, done);
   const { rows: [{ version }] } = await client.query<{ version: string }>(
     `INSERT INTO enrollments (user_id, course_id, status, progress, updated_at)
        VALUES ($1, $2, $3, $4, clock_timestamp())

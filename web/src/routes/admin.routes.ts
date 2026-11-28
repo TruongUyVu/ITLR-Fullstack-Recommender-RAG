@@ -1,13 +1,15 @@
 import path from "node:path";
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
 import multer from "multer";
+import { z } from "zod";
 import { query } from "../db/pool";
 import { env } from "../config/env";
 import { requireAdminAccess, ADM_VER } from "../middleware/auth";
 import { authLimiter } from "../middleware/security";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
+import { COURSE_LEVELS } from "../services/course-catalog";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -23,6 +25,31 @@ const adminUpload = multer({
 const PAGE_SIZE = 40;
 const backTo = (req: { get(h: string): string | undefined }, fallback: string) =>
   req.get("referer") || fallback;
+
+function formText(value: unknown): string {
+  return typeof value === "string" ? value.trim().normalize("NFC") : "";
+}
+
+const boundedText = (label: string, max: number, required = false) =>
+  z.string()
+    .min(required ? 1 : 0, "Vui lòng nhập " + label + ".")
+    .max(max, label + " có tối đa " + max + " ký tự.")
+    .refine((value) => !value.includes("\u0000"), label + " có ký tự không hợp lệ.");
+
+const newCourseSchema = z.object({
+  title: boundedText("tên khóa học", 200, true),
+  category: boundedText("chuyên mục", 100, true),
+  level: z.enum(COURSE_LEVELS, { errorMap: () => ({ message: "Chọn cấp độ của khóa học." }) }),
+  description: boundedText("mô tả", 8000, true),
+  instructor: boundedText("tên giảng viên", 120),
+  topics: boundedText("chủ đề", 300),
+});
+
+const lessonSchema = z.object({
+  title: boundedText("tên bài học", 200, true),
+  markdown: boundedText("nội dung bài đọc", 60000),
+  url: boundedText("link YouTube", 2000),
+});
 
 adminRouter.get("/login", (req, res) => {
   if (res.locals.isAdmin) return res.redirect("/admin");
@@ -163,8 +190,8 @@ interface CatalogItem {
 }
 
 async function renderCatalog(
-  req: import("express").Request,
-  res: import("express").Response,
+  req: Request,
+  res: Response,
   kind: "course" | "doc",
 ) {
   const type = kind === "course" ? "Khóa học" : "Tài liệu";
@@ -214,25 +241,65 @@ async function renderCatalog(
 adminRouter.get("/courses", requireAdminAccess, (req, res) => renderCatalog(req, res, "course"));
 adminRouter.get("/docs", requireAdminAccess, (req, res) => renderCatalog(req, res, "doc"));
 
-async function renderManage(
-  req: import("express").Request,
-  res: import("express").Response,
-  kind: "course" | "doc",
-) {
-  const id = parseInt(req.params.id, 10);
-  if (Number.isNaN(id))
-    return res.status(404).render("error", { title: "404", message: "Không hợp lệ." });
-  const [course] = await query(
-    "SELECT item_id, title, type, category, level, description, platform, instructor, link FROM courses WHERE item_id = $1",
-    [id],
+adminRouter.get("/courses/new", requireAdminAccess, (_req, res) => {
+  res.render("admin-course-new", { title: "Tạo khóa học", levels: COURSE_LEVELS, values: {}, error: "" });
+});
+
+adminRouter.post("/courses", requireAdminAccess, async (req, res) => {
+  const values = {
+    title: formText(req.body?.title),
+    category: formText(req.body?.category),
+    level: formText(req.body?.level),
+    description: formText(req.body?.description),
+    instructor: formText(req.body?.instructor),
+    topics: formText(req.body?.topics),
+  };
+  const input = newCourseSchema.safeParse(values);
+  if (!input.success) {
+    return res.status(400).render("admin-course-new", {
+      title: "Tạo khóa học", levels: COURSE_LEVELS, values, error: input.error.issues[0].message,
+    });
+  }
+
+  const { title, category, level, description, instructor, topics } = input.data;
+  // Older databases may already have locally inserted negative IDs.
+  for (;;) {
+    const [course] = await query<{ item_id: number }>(
+      `INSERT INTO courses (item_id, title, type, level, description, category, topics, instructor, platform)
+         VALUES (nextval('authored_course_ids'), $1, 'Khóa học', $2, $3, $4, $5, $6, 'IT Learning')
+       ON CONFLICT (item_id) DO NOTHING RETURNING item_id`,
+      [title, level, description, category, topics || null, instructor || null],
+    );
+    if (course) return res.redirect(303, "/admin/courses/" + course.item_id + "?created=1");
+  }
+});
+
+async function findCatalogItem(id: number, kind: "course" | "doc") {
+  if (!Number.isInteger(id) || id < -2147483648 || id > 2147483647) return null;
+  const [item] = await query<{ item_id: number; title: string; type: string; category: string; level: string | null }>(
+    "SELECT item_id, title, type, category, level FROM courses WHERE item_id = $1 AND type = $2",
+    [id, kind === "course" ? "Khóa học" : "Tài liệu"],
   );
+  return item || null;
+}
+
+async function renderManage(
+  req: Request,
+  res: Response,
+  kind: "course" | "doc",
+  course: Awaited<ReturnType<typeof findCatalogItem>> = null,
+  lessonForm = { values: { title: "", markdown: "", url: "" }, error: "" },
+) {
+  course ??= await findCatalogItem(Number(req.params.id), kind);
   if (!course)
     return res.status(404).render("error", { title: "404", message: "Không tìm thấy mục này." });
+  const id = course.item_id;
   let lessons: unknown[] = [],
     attachments: unknown[] = [];
   if (kind === "course") {
     lessons = await query(
-      "SELECT id, title, youtube_id, approved FROM lessons WHERE course_id = $1 ORDER BY approved, id",
+      `SELECT id, title, youtube_id, approved, body_markdown IS NOT NULL AS has_reading
+         FROM lessons WHERE course_id = $1 ORDER BY approved, id`,
       [id],
     );
   } else {
@@ -242,25 +309,40 @@ async function renderManage(
       [id],
     );
   }
-  res.render("admin-manage", { title: course.title, kind, course, lessons, attachments });
+  res.render("admin-manage", {
+    title: course.title, kind, course, lessons, attachments, lessonForm,
+    notice: req.method !== "GET" ? "" : req.query.created === "1" ? "Đã tạo khóa học. Bạn có thể thêm bài học bên dưới."
+      : req.query.added === "1" ? "Đã đăng bài học." : "",
+  });
 }
 adminRouter.get("/courses/:id", requireAdminAccess, (req, res) => renderManage(req, res, "course"));
 adminRouter.get("/docs/:id", requireAdminAccess, (req, res) => renderManage(req, res, "doc"));
 
 adminRouter.post("/courses/:id/lessons", requireAdminAccess, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const ytId = parseYouTubeId(String(req.body?.url || ""));
-  const title =
-    String(req.body?.title || "")
-      .trim()
-      .slice(0, 200) || "Bài học video";
-  if (!Number.isNaN(id) && ytId) {
-    await query(
-      "INSERT INTO lessons (course_id, title, youtube_id, approved) VALUES ($1,$2,$3,true)",
-      [id, title, ytId],
-    );
+  const course = await findCatalogItem(Number(req.params.id), "course");
+  if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
+
+  const values = {
+    title: formText(req.body?.title),
+    markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
+    url: formText(req.body?.url),
+  };
+  const hasReading = values.markdown.trim().length > 0;
+  const ytId = parseYouTubeId(values.url);
+  const input = lessonSchema.safeParse({
+    ...values, title: values.title || (ytId && !hasReading ? "Bài học video" : ""),
+  });
+  if (!input.success || (values.url && !ytId) || (!hasReading && !ytId)) {
+    const error = !input.success ? input.error.issues[0].message
+      : values.url ? "Link YouTube không hợp lệ." : "Nhập nội dung bài đọc hoặc link YouTube.";
+    return renderManage(req, res.status(400), "course", course, { values, error });
   }
-  res.redirect("/admin/courses/" + id);
+  const { title, markdown } = input.data;
+  await query(
+    "INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved) VALUES ($1,$2,$3,$4,true)",
+    [course.item_id, title, ytId, hasReading ? markdown : null],
+  );
+  res.redirect(303, "/admin/courses/" + course.item_id + "?added=1#bai-hoc");
 });
 
 adminRouter.post(

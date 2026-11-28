@@ -1,0 +1,38 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Tạo khóa học</h1>
+  <a class="btn-ghost xs" href="/admin/courses">Về danh sách khóa học</a>
+</div>
+
+<form class="admin-content-form" action="/admin/courses" method="post">
+  <%- include('partials/csrf') %>
+  <% if (error) { %><p class="alert admin-field-wide" role="alert"><%= error %></p><% } %>
+  <label class="admin-field-wide">Tên khóa học
+    <input type="text" name="title" maxlength="200" value="<%= values.title || '' %>" required>
+  </label>
+  <label>Chuyên mục
+    <input type="text" name="category" maxlength="100" placeholder="Ví dụ như Lập trình web" value="<%= values.category || '' %>" required>
+  </label>
+  <label>Cấp độ
+    <select name="level" required>
+      <option value="">Chọn cấp độ</option>
+      <% levels.forEach(level => { %><option value="<%= level %>" <%= values.level === level ? 'selected' : '' %>><%= level %></option><% }); %>
+    </select>
+  </label>
+  <label>Giảng viên <span class="muted small">(tùy chọn)</span>
+    <input type="text" name="instructor" maxlength="120" value="<%= values.instructor || '' %>">
+  </label>
+  <label>Chủ đề <span class="muted small">(tùy chọn)</span>
+    <input type="text" name="topics" maxlength="300" placeholder="HTML, CSS, JavaScript" value="<%= values.topics || '' %>">
+  </label>
+  <label class="admin-field-wide">Mô tả khóa học
+    <textarea name="description" rows="4" maxlength="8000" required><%= values.description || '' %></textarea>
+  </label>
+  <div class="admin-content-actions admin-field-wide">
+    <button class="btn-primary" type="submit">Tạo khóa học</button>
+    <span class="muted small">Khóa học xuất hiện trong Khám phá ngay sau khi tạo.</span>
+  </div>
+</form>
+
+<%- include('partials/admin-footer') %>

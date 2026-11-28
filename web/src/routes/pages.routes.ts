@@ -6,9 +6,8 @@ import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
 import { getPostgreSQLLabs, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
-import { getSqlLessonActivity } from "../services/lesson-progress";
-
-const LEVELS = ["Cơ bản", "Trung cấp", "Nâng cao"];
+import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
+import { COURSE_LEVELS } from "../services/course-catalog";
 
 export const pagesRouter = Router();
 
@@ -35,12 +34,21 @@ async function savedIdSet(userId?: number): Promise<Set<number>> {
 }
 
 async function getStudy(userId: number) {
-  const saved = await query<Course & { status: string; progress: number }>(
-    `SELECT c.*, e.status, e.progress
+  const enrollments = await query<Course & { status: string; progress: number; total: number; done: number }>(
+    `SELECT c.*, e.status, e.progress, lp.total, lp.done
        FROM enrollments e JOIN courses c ON c.item_id = e.course_id
+       CROSS JOIN LATERAL (
+         SELECT count(*)::int AS total, count(p.lesson_id)::int AS done
+           FROM lessons l
+           LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = e.user_id
+          WHERE c.item_id < -1 AND l.course_id = c.item_id AND l.approved
+       ) lp
       WHERE e.user_id = $1
       ORDER BY e.updated_at DESC`,
     [userId],
+  );
+  const saved = enrollments.map(({ total, done, ...course }) =>
+    total ? { ...course, ...summarizeLessonProgress(total, done) } : course,
   );
 
   let forYou: RecItem[] = [];
@@ -80,7 +88,7 @@ pagesRouter.get("/search", async (req, res) => {
   if (Number.isNaN(minPct)) minPct = 90;
   minPct = Math.min(100, Math.max(85, minPct));
   const savedIds = await savedIdSet(req.user?.id);
-  const base = { q, type, level, levels: LEVELS, minPct, savedIds };
+  const base = { q, type, level, levels: COURSE_LEVELS, minPct, savedIds };
   if (!q) {
     const pageSize = 24;
     const page = Math.max(1, Math.min(100000, parseInt(param("page"), 10) || 1));
@@ -101,7 +109,7 @@ pagesRouter.get("/search", async (req, res) => {
   // Locally authored courses are stored in PostgreSQL, outside the recommender catalog.
   const localItems = await query<Course>(
     `SELECT * FROM courses
-      WHERE item_id < 0 AND strpos(lower(title), lower($1)) > 0
+      WHERE item_id < 0 AND strpos(lower(concat_ws(' ', title, category, topics)), lower($1)) > 0
         AND ($2 = '' OR type = $2) AND ($3 = '' OR level = $3)
       ORDER BY item_id LIMIT 24`,
     [q, type, level],
@@ -157,6 +165,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     [id, req.user?.id ?? 0],
   );
   const labs = getPostgreSQLLabs(course.item_id, lessons);
+  const hasLessonStats = course.type === "Khóa học" && lessons.length > 0;
   const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
   const hasSqlLabs = sqlLessonIds.length > 0;
   const [drafts, activity] = req.user && hasSqlLabs
@@ -173,7 +182,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
   const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
   const validDrafts = drafts.filter((draft) => labByLesson.get(draft.lesson_id)?.examples[draft.example_index]);
-  if (hasSqlLabs) res.set("Cache-Control", "private, no-store");
+  if (hasLessonStats) res.set("Cache-Control", "private, no-store");
   res.render("course", {
     title: course.title,
     course,
@@ -181,6 +190,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     enrollment,
     savedIds,
     attachments,
+    hasLessonStats,
     hasSqlLabs,
     resumeLessonId: validDrafts[0]?.lesson_id,
     lessons: lessons.map((lesson, index) => {

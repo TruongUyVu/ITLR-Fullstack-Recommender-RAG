@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS courses (
 CREATE INDEX IF NOT EXISTS idx_courses_category ON courses (category);
 CREATE INDEX IF NOT EXISTS idx_courses_type     ON courses (type);
 
+-- IDs below -1 are reserved for courses created in the admin panel.
+CREATE SEQUENCE IF NOT EXISTS authored_course_ids AS INTEGER
+  INCREMENT BY -1 MAXVALUE -2 START WITH -2;
+
 -- Khóa học người dùng đã lưu / đang học / hoàn thành.
 CREATE TABLE IF NOT EXISTS enrollments (
   id         SERIAL PRIMARY KEY,

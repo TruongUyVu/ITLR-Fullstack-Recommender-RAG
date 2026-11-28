@@ -299,7 +299,9 @@
 
     var saveBtn = document.getElementById("enroll-save");
     if (saveBtn) saveBtn.addEventListener("click", function () {
-      saveEnroll(statusSel.value, curProgress(), "✓ Đã lưu khóa học");
+      saveEnroll(statusSel?.value || "saved", curProgress(), "✓ Đã lưu khóa học").then(function (res) {
+        if (res?.ok && box.hasAttribute("data-by-lesson")) showSavedCourse();
+      });
     });
 
     var completeBtn = document.getElementById("enroll-complete");
@@ -599,9 +601,21 @@
 
   var courseProgressVersion = 0;
   var lessonProgressVersions = new Map();
-  var courseStats = document.getElementById("tien-do");
+  var courseStats = document.querySelector(".course-lesson-stats");
   var statsRows = new Map(Array.from(courseStats?.querySelectorAll("[data-stats-lesson]") || [],
     function (row) { return [row.dataset.statsLesson, row]; }));
+
+  function showSavedCourse() {
+    var save = document.getElementById("enroll-save");
+    if (!save) return;
+    if (box?.hasAttribute("data-by-lesson")) {
+      save.disabled = true;
+      save.textContent = "✓ Đã lưu khóa học";
+      document.getElementById("enroll-remove").hidden = false;
+    } else {
+      save.textContent = "Cập nhật";
+    }
+  }
 
   function updateCourseStats() {
     var done = Array.from(statsRows.values()).filter(function (row) { return row.dataset.done === "true"; }).length;
@@ -644,8 +658,7 @@
     if (result.progressVersion < courseProgressVersion) return;
     courseProgressVersion = result.progressVersion;
     updateProgressBar(result.progress, result.status);
-    var save = document.getElementById("enroll-save");
-    if (save) save.textContent = "Cập nhật";
+    showSavedCourse();
   }
 
   function showLessonProgress(lessonId, result) {

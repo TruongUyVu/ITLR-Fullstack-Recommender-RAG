@@ -284,6 +284,10 @@ trên máy bạn, không đụng gì tới dữ liệu/tài khoản thật của
 (lakehouse) thì tự tải dataset Olist từ Kaggle theo hướng dẫn ở `DataLake/README.md` - dataset đó
 công khai, không cần xin ai.
 
+### Tạo khóa học trong trang quản trị
+
+Đăng nhập ở `/admin/login`, mở **Khóa học** rồi chọn **Tạo khóa học**. Sau khi tạo, dùng **Đăng bài học** để thêm bài đọc Markdown, video YouTube hoặc cả hai. Khóa học xuất hiện trong **Khám phá**. Sinh viên dùng **Tiến độ khóa học** để xem các bài đã xong và mở bài còn lại. Với bản cài chạy trực tiếp, chạy `npm run migrate` trong thư mục `web` trước khi dùng chức năng tạo khóa.
+
 ### Khóa mẫu PostgreSQL
 
 Khóa **PostgreSQL thực hành: Quản lý ghi danh khóa học** có 4 bài đọc với dữ liệu mẫu, câu SQL, bài tập, đáp án và kết quả dự kiến. Học viên có thể đánh dấu từng bài để lưu tiến độ.

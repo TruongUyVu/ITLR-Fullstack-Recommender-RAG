@@ -405,8 +405,10 @@ apiRouter.post("/courses/:id/lessons", requireAuth, async (req, res) => {
 
 apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  if (Number.isNaN(id)) return res.status(400).json({ error: "ID không hợp lệ." });
-  const rows = await query<{ course_id: number }>("SELECT course_id FROM lessons WHERE id = $1", [id]);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
+    return res.status(400).json({ error: "ID không hợp lệ." });
+  }
+  const rows = await query<{ course_id: number }>("SELECT course_id FROM lessons WHERE id = $1 AND approved", [id]);
   if (!rows.length) return res.status(404).json({ error: "Bài học không tồn tại." });
   const undo = req.body?.undo === true || req.body?.undo === "true";
   const courseId = rows[0].course_id;
