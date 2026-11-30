@@ -120,7 +120,7 @@ const seededExercises = new Map([
   }],
 ]);
 
-export function getSeededSqlExercise(key: string | null): SeededSqlExercise | undefined {
+export function getSeededSqlExercise(key: string | null, randomCaseCount = 1): SeededSqlExercise | undefined {
   if (!key) return undefined;
   const exercise = seededExercises.get(key);
   const lab = getSeededSqlLab(key);
@@ -130,19 +130,21 @@ export function getSeededSqlExercise(key: string | null): SeededSqlExercise | un
   if (!exercise || !lab || !answer || !hiddenCases?.length || !randomSetup) return undefined;
   return { ...exercise, answer, title: "Bài tập tự thực hành", setup: lab.practiceSetup,
     hiddenCases: hiddenCases.map((sql) => ({ setup: lab.practiceSetup + "\n" + sql })),
-    randomEnabled: true, randomSetup: lab.practiceSetup.replaceAll("CREATE TEMP TABLE ", "CREATE TABLE ") + "\n" + randomSetup,
+    randomCaseCount, randomSetup: lab.practiceSetup.replaceAll("CREATE TEMP TABLE ", "CREATE TABLE ") + "\n" + randomSetup,
     guidance: getSeededSqlWritingGuidance(key) };
 }
 
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
-  const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; sql_exercise: PublishedSqlExercise[] | null }>(
-    "SELECT l.course_id, l.sql_fixture_key, l.sql_exercise " +
+  const { rows: [lesson] } = await client.query<{
+    course_id: number; sql_fixture_key: string | null; sql_random_case_count: number | null; sql_exercise: PublishedSqlExercise[] | null;
+  }>(
+    "SELECT l.course_id, l.sql_fixture_key, l.sql_random_case_count, l.sql_exercise " +
     "FROM lessons l JOIN courses c ON c.item_id = l.course_id " +
     "WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published' " +
     "FOR SHARE OF l, c", [lessonId],
   );
   if (!lesson) return null;
-  const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
+  const seeded = getSeededSqlExercise(lesson.sql_fixture_key, lesson.sql_random_case_count ?? undefined);
   const exercises = lesson.sql_exercise?.length
     ? lesson.sql_exercise.map((exercise) => ({ ...exercise, hiddenCases: publishedSqlHiddenCases(exercise) }))
     : seeded ? [seeded] : [];

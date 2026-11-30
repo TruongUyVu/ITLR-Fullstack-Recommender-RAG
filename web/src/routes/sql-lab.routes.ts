@@ -6,7 +6,7 @@ import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
 import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlLessonActivity, setLessonCompletion, withCourseProgress } from "../services/lesson-progress";
-import { compareSqlExercise } from "../services/sql-exercise";
+import { compareSqlExercise, randomSqlCaseCount } from "../services/sql-exercise";
 
 export const sqlLabRouter = Router();
 const lessonId = z.coerce.number().int().positive().max(2147483647);
@@ -102,7 +102,8 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const exercise = target.exercises.find((value) => value.id === exerciseId && value.version === version);
   const changed = "Bài tập đã được cập nhật. Tải lại trang để dùng dữ liệu mới.";
   if (!exercise) return res.status(409).json({ error: changed });
-  const randomSetup = exercise.randomEnabled ? (exercise.randomSetup ?? "") : null;
+  const randomCount = randomSqlCaseCount(exercise);
+  const randomSetup = randomCount > 0 ? (exercise.randomSetup ?? "") : null;
   if (randomSetup === "" || (!exercise.hiddenCases.length && !randomSetup)) {
     return res.status(503).json({ error: "Bài tập đang chờ quản trị viên bổ sung bộ dữ liệu kiểm tra ẩn." });
   }
@@ -122,13 +123,15 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
       if ((await compareSqlExercise(expected, result.comparisonData)).state === "correct") passedDatasets += 1;
     }
     if (randomSetup) {
-      const result = await executeRandomLabSql(randomSetup, exercise.answer, sql);
-      if (result.state === "correct") passedDatasets += 1;
-      else if (result.state !== "different") {
-        return res.status(503).json({ error: "Chưa đối chiếu được bài tập SQL. Hãy thử lại hoặc báo quản trị viên." });
+      for (let index = 0; index < randomCount; index++) {
+        const result = await executeRandomLabSql(randomSetup, exercise.answer, sql);
+        if (result.state === "correct") passedDatasets += 1;
+        else if (result.state !== "different") {
+          return res.status(503).json({ error: "Chưa đối chiếu được bài tập SQL. Hãy thử lại hoặc báo quản trị viên." });
+        }
       }
     }
-    const counts = { passed: passedDatasets, total: datasets.length + Number(Boolean(randomSetup)) };
+    const counts = { passed: passedDatasets, total: datasets.length + randomCount };
     if (passedDatasets < counts.total) {
       return res.json({ comparison: { state: "failed", datasets: counts } });
     }
@@ -139,7 +142,8 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
       const current = await findLessonSqlLab(client, lesson);
       const currentExercise = current?.exercises.find((e) => e.id === exerciseId && e.version === version);
       if (current?.courseId !== courseId || !currentExercise ||
-          (currentExercise.randomEnabled ? currentExercise.randomSetup : null) !== randomSetup ||
+          randomSqlCaseCount(currentExercise) !== randomCount ||
+          (randomCount > 0 && currentExercise.randomSetup !== randomSetup) ||
           currentExercise.hiddenCases.length !== exercise.hiddenCases.length ||
           currentExercise.hiddenCases.some((item, index) => item.setup !== exercise.hiddenCases[index].setup)) return null;
       await client.query(

@@ -13,5 +13,9 @@
 <% if (allowSql) { %>
   <%- include('admin-sql-exercise', { exercises: values.sqlExercises ?? [] }) %>
   <script type="module" src="/admin-sql-exercise.js?v=<%= ASSET_VER %>"></script>
+<% } else if (values.sqlRandomCaseCount !== undefined) { %>
+  <div class="admin-field-wide">
+    <%- include('admin-sql-random-count', { count: values.sqlRandomCaseCount, fieldName: "sqlRandomCaseCount" }) %>
+  </div>
 <% } %>
 <%- include('admin-editor-actions') %>

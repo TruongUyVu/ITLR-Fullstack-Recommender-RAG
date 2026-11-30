@@ -1,0 +1,8 @@
+<label class="admin-sql-random-count">
+  Số bộ ẩn ngẫu nhiên
+  <select <% if (fieldName) { %>name="<%= fieldName %>"<% } else { %>data-sql-random-count<% } %>>
+    <% for (let number = 0; number <= maxRandomSqlCases; number++) { %>
+      <option value="<%= number %>" <%= count === number ? "selected" : "" %>><%= number === 0 ? "0 (Tắt)" : number %></option>
+    <% } %>
+  </select>
+</label>

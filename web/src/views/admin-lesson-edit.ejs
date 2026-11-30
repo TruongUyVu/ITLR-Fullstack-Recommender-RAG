@@ -9,7 +9,7 @@
   <%- include('partials/admin-lesson-fields', {
     values, error, allowSql: !lesson.sql_fixture_key,
     help: lesson.sql_fixture_key
-      ? 'Bạn có thể sửa bài đọc và video. Bộ câu SQL và cách chấm của bài mẫu được cấu hình sẵn.'
+      ? 'Bạn có thể sửa bài đọc, video và số bộ ẩn ngẫu nhiên của bài mẫu.'
       : 'Nhập bài đọc, link YouTube hoặc cả hai.',
   }) %>
 </form>

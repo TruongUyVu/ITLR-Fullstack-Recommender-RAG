@@ -521,12 +521,7 @@ body.admin-shell::before {
   border-radius: var(--r-sm);
 }
 .admin-sql-hidden-case button { margin-top: 6px; }
-.admin-content-form .admin-sql-random-toggle { display: flex; align-items: center; gap: 8px; }
-.admin-content-form .admin-sql-random-toggle input {
-  width: auto;
-  margin: 0;
-  padding: 0;
-}
+.admin-sql-random-count { max-width: 280px; }
 .admin-content-form [data-sql-random-field][hidden] { display: none; }
 .sql-exercise-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sql-exercise-count { color: var(--brand-700); font-weight: 650; }

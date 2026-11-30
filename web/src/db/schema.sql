@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS lessons (
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS body_markdown TEXT;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sort_order INTEGER;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sql_fixture_key TEXT;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sql_random_case_count SMALLINT CHECK (sql_random_case_count BETWEEN 0 AND 5);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));

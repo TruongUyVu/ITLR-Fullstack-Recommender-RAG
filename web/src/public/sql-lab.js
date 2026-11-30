@@ -122,7 +122,7 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify({ exerciseId: id, version, sql }),
-        signal: AbortSignal.timeout(155000),
+        signal: AbortSignal.timeout(280000),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Chưa đối chiếu được bài tập SQL.");

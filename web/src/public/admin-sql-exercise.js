@@ -12,17 +12,17 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
 
   function read(entry) {
     const id = entry.card.dataset.id;
-    const randomEnabled = entry.randomToggle.checked;
+    const randomCaseCount = Number(entry.randomCount.value);
     const setups = [...entry.cases.querySelectorAll("[data-sql-hidden-setup]")].map((input) => input.value.trim());
-    const hiddenSetups = randomEnabled && setups.every((setup) => !setup) ? [] : setups;
+    const hiddenSetups = randomCaseCount > 0 && setups.every((setup) => !setup) ? [] : setups;
     return { id: id === "" ? null : Number(id), ...Object.fromEntries(
       Object.entries(entry.fields).map(([key, input]) => [key, input.value.trim()]),
-    ), hiddenSetups, randomEnabled };
+    ), hiddenSetups, randomCaseCount };
   }
 
   function referenceInput(entry) {
-    const { setup, hiddenSetups, randomEnabled, randomSetup, answer } = read(entry);
-    return JSON.stringify({ setup, hiddenSetups, randomEnabled, randomSetup, answer });
+    const { setup, hiddenSetups, randomCaseCount, randomSetup, answer } = read(entry);
+    return JSON.stringify({ setup, hiddenSetups, randomCaseCount, randomSetup, answer });
   }
 
   async function verify(entry) {
@@ -36,7 +36,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": form.querySelector('[name="_csrf"]').value },
         body,
-        signal: AbortSignal.timeout(155000),
+        signal: AbortSignal.timeout(250000),
       });
       const result = await response.json();
       if (referenceInput(entry) !== body) return;
@@ -73,7 +73,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
       verify: card.querySelector("[data-sql-verify]"),
       remove: card.querySelector("[data-sql-remove]"),
       cases: card.querySelector("[data-sql-hidden-list]"),
-      randomToggle: card.querySelector("[data-sql-random-toggle]"),
+      randomCount: card.querySelector("[data-sql-random-count]"),
     };
     entries.set(card, entry);
     function resetVerification() {
@@ -83,8 +83,8 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
     }
     for (const key of ["setup", "answer", "randomSetup"]) entry.fields[key].addEventListener("input", resetVerification);
     const randomField = card.querySelector("[data-sql-random-field]");
-    entry.randomToggle.addEventListener("change", () => {
-      randomField.hidden = !entry.randomToggle.checked;
+    entry.randomCount.addEventListener("change", () => {
+      randomField.hidden = entry.randomCount.value === "0";
       resetVerification();
     });
     entry.cases.addEventListener("input", resetVerification);

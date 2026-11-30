@@ -12,8 +12,9 @@ import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
-import { splitSqlLessonAnswer } from "../services/sql-lab";
-import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, maxHiddenSqlCases, prepareSqlExercises,
+import { getSeededSqlExercise, splitSqlLessonAnswer } from "../services/sql-lab";
+import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, maxHiddenSqlCases, maxRandomSqlCases, prepareSqlExercises,
+  randomSqlCaseCount, randomSqlCaseCountInput,
   reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { SqlGraderUnavailable } from "../services/sql-grader";
@@ -70,7 +71,11 @@ const lessonDraftSchema = z.object({
 });
 
 type CourseDraft = z.infer<typeof courseDraftSchema>;
-type LessonDraft = z.infer<typeof lessonDraftSchema> & { sqlExercises?: SqlExerciseDraft[] };
+type LessonDraft = z.infer<typeof lessonDraftSchema> & { sqlExercises?: SqlExerciseDraft[]; sqlRandomCaseCount?: number };
+const lessonRandomCountInput = z.preprocess(
+  (value) => typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value,
+  randomSqlCaseCountInput.optional(),
+);
 
 function editorIntent(req: Request) {
   const intent = req.body?.intent;
@@ -95,6 +100,7 @@ adminRouter.get("/login", (req, res) => {
 adminRouter.use(requireAdmin);
 adminRouter.use((_req, res, next) => {
   res.locals.maxHiddenSqlCases = maxHiddenSqlCases;
+  res.locals.maxRandomSqlCases = maxRandomSqlCases;
   next();
 });
 
@@ -578,28 +584,37 @@ async function readLessonForm(req: Request, publish: boolean, current?: ManagedL
   const published = current?.sql_exercise ?? [];
   const saved = current?.draft_content?.sqlExercises ?? [];
   const encoded = req.body?.sqlExercises ?? (published.length || saved.length ? null : undefined);
-  const prepared = await prepareSqlExercises(current?.sql_fixture_key ? undefined : encoded, publish, published, saved);
+  const seeded = current ? getSeededSqlExercise(current.sql_fixture_key) : undefined;
+  const selectedCount = lessonRandomCountInput.safeParse(seeded ? req.body?.sqlRandomCaseCount : undefined);
+  const seedCount = current && seeded ? current.sql_random_case_count ?? randomSqlCaseCount(seeded) : undefined;
+  const sqlRandomCaseCount = seeded
+    ? (selectedCount.success ? selectedCount.data : undefined) ?? current?.draft_content?.sqlRandomCaseCount ?? seedCount
+    : undefined;
+  const prepared = await prepareSqlExercises(seeded ? undefined : encoded, publish, published, saved);
   const values: LessonDraft = {
     title: formText(req.body?.title),
     markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
     url: formText(req.body?.url),
     sqlExercises: prepared.values,
+    sqlRandomCaseCount,
   };
   const hasReading = values.markdown.trim().length > 0;
   const ytId = parseYouTubeId(values.url);
   const input = lessonDraftSchema.safeParse({
     ...values, title: values.title || (publish && !current && req.body?.intent === undefined && ytId && !hasReading ? "Bài học video" : ""),
   });
-  if (!input.success || prepared.error ||
-      (publish && (!input.data.title || (values.url && !ytId) || (!hasReading && !ytId && !prepared.exercises.length)))) {
+  if (!input.success || !selectedCount.success || prepared.error ||
+      (publish && (!input.data.title || (values.url && !ytId) || (!hasReading && !ytId && !seeded && !prepared.exercises.length)))) {
     const error = !input.success ? input.error.issues[0].message
       : !input.data.title ? "Vui lòng nhập tên bài học."
+      : !selectedCount.success ? "Chọn từ 0 đến " + maxRandomSqlCases + " bộ dữ liệu ẩn ngẫu nhiên."
       : prepared.error || (values.url && !ytId ? "Link YouTube không hợp lệ."
         : "Nhập bài đọc, video YouTube hoặc tạo bài tập SQL.");
     return { values, error, lesson: null };
   }
   const { title, markdown } = input.data;
-  return { values, error: "", lesson: { title, markdown: hasReading ? markdown : null, ytId, exercises: prepared.exercises } };
+  return { values, error: "", lesson: { title, markdown: hasReading ? markdown : null, ytId,
+    exercises: prepared.exercises, sqlRandomCaseCount } };
 }
 
 adminRouter.post("/courses/:id/lessons", async (req, res) => {
@@ -629,7 +644,7 @@ async function findManagedLesson(req: Request, res: Response) {
   const id = lessonIdSchema.safeParse(Number(req.params.lessonId));
   if (course && id.success) {
     const [lesson] = await query<ManagedLesson>(
-      `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content, sql_exercise
+      `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, sql_random_case_count, approved, publication_state, draft_content, sql_exercise
         FROM lessons WHERE course_id = $1 AND id = $2`,
       [course.item_id, id.data],
     );
@@ -645,6 +660,7 @@ interface ManagedLesson {
   body_markdown: string | null;
   youtube_id: string | null;
   sql_fixture_key: string | null;
+  sql_random_case_count: number | null;
   approved: boolean;
   publication_state: PublicationState;
   draft_content: LessonDraft | null;
@@ -652,11 +668,14 @@ interface ManagedLesson {
 }
 
 function editableLesson(lesson: ManagedLesson) {
-  return lesson.draft_content ?? {
+  const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
+  const values: LessonDraft = lesson.draft_content ?? {
     title: lesson.title, markdown: lesson.body_markdown || "",
     url: lesson.youtube_id ? "https://youtu.be/" + lesson.youtube_id : "",
     sqlExercises: editableSqlExercises(lesson.sql_exercise),
   };
+  return seeded ? { ...values, sqlRandomCaseCount: values.sqlRandomCaseCount ??
+    lesson.sql_random_case_count ?? randomSqlCaseCount(seeded) } : values;
 }
 
 adminRouter.get("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
@@ -676,9 +695,9 @@ adminRouter.post("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
   if (!input.lesson) return res.status(400).render("admin-lesson-edit", {
     title: "Sửa bài học", course, lesson, values: input.values, error: input.error,
   });
-  const { title, markdown, ytId, exercises } = input.lesson;
+  const { title, markdown, ytId, exercises, sqlRandomCaseCount } = input.lesson;
   const updated = publish
-    ? await publishManagedLesson(course.item_id, lesson, title, markdown, ytId, exercises)
+    ? await publishManagedLesson(course.item_id, lesson, title, markdown, ytId, exercises, sqlRandomCaseCount)
     : await query(
         `UPDATE lessons SET draft_content = $3, admin_edited = true,
                 publication_state = CASE WHEN NOT approved AND publication_state = 'published'
@@ -697,7 +716,7 @@ adminRouter.post("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
 
 async function publishManagedLesson(
   courseId: number, lesson: ManagedLesson, title: string, markdown: string | null, ytId: string | null,
-  exercises: Parameters<typeof assignSqlExerciseIds>[1],
+  exercises: Parameters<typeof assignSqlExerciseIds>[1], sqlRandomCaseCount?: number,
 ) {
   const client = await pool.connect();
   try {
@@ -705,11 +724,12 @@ async function publishManagedLesson(
     const assigned = await assignSqlExerciseIds(client, exercises);
     const update = await client.query(
       `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true,
-              approved = true, publication_state = 'published', draft_content = NULL, sql_exercise = $6
+              approved = true, publication_state = 'published', draft_content = NULL, sql_exercise = $6, sql_random_case_count = $9
          WHERE course_id = $1 AND id = $2 AND sql_exercise IS NOT DISTINCT FROM $7::jsonb
-           AND draft_content IS NOT DISTINCT FROM $8::jsonb`,
+           AND draft_content IS NOT DISTINCT FROM $8::jsonb AND sql_random_case_count IS NOT DISTINCT FROM $10::smallint`,
       [courseId, lesson.id, title, markdown, ytId, assigned ? JSON.stringify(assigned) : null,
-        lesson.sql_exercise ? JSON.stringify(lesson.sql_exercise) : null, lesson.draft_content],
+        lesson.sql_exercise ? JSON.stringify(lesson.sql_exercise) : null, lesson.draft_content,
+        sqlRandomCaseCount ?? null, lesson.sql_random_case_count],
     );
     if (update.rowCount) await reconcileSqlLessonCompletion(client, lesson.id, assigned);
     await client.query("COMMIT");
@@ -753,7 +773,7 @@ adminRouter.get("/courses/:id/preview", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const lessons = await query<ManagedLesson>(
-    `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, approved, publication_state, draft_content, sql_exercise
+    `SELECT id, title, body_markdown, youtube_id, sql_fixture_key, sql_random_case_count, approved, publication_state, draft_content, sql_exercise
        FROM lessons WHERE course_id = $1 ORDER BY sort_order NULLS LAST, id`,
     [course.item_id],
   );
