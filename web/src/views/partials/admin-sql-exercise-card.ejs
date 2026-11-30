@@ -15,6 +15,10 @@
   <label>Câu SQL đáp án
     <textarea class="admin-sql-code" data-sql-key="answer" rows="7" maxlength="8000" spellcheck="false" placeholder="Trả kết quả bằng SELECT hoặc RETURNING"><%= exercise?.answer ?? '' %></textarea>
   </label>
+  <label class="admin-field-wide">Dữ liệu kiểm tra ẩn <span class="muted small">(bắt buộc khi xuất bản)</span>
+    <span class="muted small">Tạo lại các bảng dùng trong đề với dữ liệu khác để đáp án trả về kết quả khác. Chỉ quản trị viên xem được bộ dữ liệu này.</span>
+    <textarea class="admin-sql-code" data-sql-key="hiddenSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO …;"><%= exercise?.hiddenSetup ?? '' %></textarea>
+  </label>
   <label class="admin-field-wide">Gợi ý SQL <span class="muted small">(tối đa 3, mỗi gợi ý một dòng)</span>
     <textarea data-sql-key="hints" rows="3" maxlength="1600"><%= exercise?.hints ?? '' %></textarea>
   </label>

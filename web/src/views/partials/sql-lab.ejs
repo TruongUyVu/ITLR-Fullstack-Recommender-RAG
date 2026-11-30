@@ -4,7 +4,7 @@
   <h3>Bài tập tự thực hành</h3>
   <p class="small sql-exercise-count" data-exercise-count aria-live="polite"><%= lab.choices.filter(choice => choice.passed).length %>/<%= lab.choices.length %> bài tập SQL đã đúng</p>
   <% if (lab.legacyCompletion) { %><p class="muted small" data-legacy-completion>Đã ghi nhận hoàn thành trước lần cập nhật.</p><% } %>
-  <p class="muted small">Tự gõ hoặc dán SQL. Mỗi lượt chạy dùng dữ liệu mẫu và đối chiếu kết quả tự động.</p>
+  <p class="muted small">Tự gõ hoặc dán SQL. Kết quả hiển thị dùng dữ liệu mẫu. Bài tập đạt khi câu lệnh đúng trên cả dữ liệu mẫu và dữ liệu kiểm tra ẩn.</p>
   <% if (lab.choices.length > 1) { %>
     <label for="sql-example-<%= lessonId %>">Chọn bài tập SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">

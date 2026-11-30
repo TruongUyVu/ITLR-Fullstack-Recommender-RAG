@@ -102,6 +102,9 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const exercise = target.exercises.find((value) => value.id === exerciseId && value.version === version);
   const changed = "Bài tập đã được cập nhật. Tải lại trang để dùng dữ liệu mới.";
   if (!exercise) return res.status(409).json({ error: changed });
+  if (!exercise.hiddenSetup || (exercise.reference && !exercise.hiddenReference?.length)) {
+    return res.status(503).json({ error: "Bài tập đang chờ quản trị viên bổ sung bộ dữ liệu kiểm tra ẩn." });
+  }
 
   const userId = req.user!.id;
   if (activeGraders.has(userId)) return res.status(429).json({ error: "Một câu SQL của bạn đang chạy. Hãy đợi kết quả." });
@@ -112,9 +115,16 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
     if (actual.error || !comparisonData) {
       return res.json({ actual, comparison: { state: actual.error ? "sql-error" : "limit" } });
     }
-    const reference = exercise.reference ?? await sqlExerciseReference(exercise);
+    const reference = exercise.reference ?? await sqlExerciseReference(exercise, "sample", exercise.setup);
     const comparison = await compareSqlExercise(reference, comparisonData);
     if (comparison.state !== "correct") return res.json({ actual, comparison });
+
+    const hidden = await executeLabSql(exercise.hiddenSetup, sql);
+    const hiddenReference = exercise.hiddenReference ?? await sqlExerciseReference(exercise, "hidden", exercise.hiddenSetup);
+    if (hidden.actual.error || !hidden.comparisonData ||
+        (await compareSqlExercise(hiddenReference, hidden.comparisonData)).state !== "correct") {
+      return res.json({ actual, comparison: { state: "hidden-different" } });
+    }
 
     const { courseId } = target;
     const lesson = id.data;

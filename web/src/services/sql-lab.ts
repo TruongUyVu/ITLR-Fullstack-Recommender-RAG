@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
 import type { PublishedSqlExercise } from "./sql-exercise";
+import { postgreSqlHiddenCases } from "./postgresql-hidden-fixtures";
 
 export const POSTGRESQL_COURSE_ID = -1;
 
@@ -120,10 +121,11 @@ export function getSeededSqlExercise(key: string | null): SeededSqlExercise | un
   if (!key) return undefined;
   const exercise = seededExercises.get(key);
   const lab = getSeededSqlLab(key);
+  const hiddenCase = postgreSqlHiddenCases.get(key);
   const answer = exercise?.answer ?? (exercise && lab?.examples[exercise.id]);
-  if (!exercise || !lab || !answer) return undefined;
+  if (!exercise || !lab || !answer || !hiddenCase) return undefined;
   return { ...exercise, answer, title: "Bài tập tự thực hành", setup: lab.practiceSetup,
-    guidance: getSeededSqlWritingGuidance(key) };
+    hiddenSetup: lab.practiceSetup + "\n" + hiddenCase, guidance: getSeededSqlWritingGuidance(key) };
 }
 
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {

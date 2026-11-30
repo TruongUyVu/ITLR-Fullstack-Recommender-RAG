@@ -332,7 +332,9 @@ npm run migrate
 npm run seed:postgresql
 ```
 
-Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Mỗi lượt chạy dùng dữ liệu mẫu và tự đối chiếu kết quả. Bài học ghi nhận hoàn thành sau khi tất cả bài tập bắt buộc trả đúng kết quả. Khi chưa đúng, học viên xem chi tiết sai khác, mở gợi ý từng bước hoặc nạp lại câu SQL từ lịch sử. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Mỗi bài tập phải đúng trên dữ liệu mẫu và dữ liệu kiểm tra ẩn. Học viên xem bảng kết quả và chi tiết sai khác trên dữ liệu mẫu, mở gợi ý từng bước hoặc nạp lại câu SQL từ lịch sử. Bài học hoàn thành sau khi tất cả bài tập bắt buộc đạt. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
+
+Khi tạo hoặc sửa bài SQL trong trang quản trị, nhập **Dữ liệu kiểm tra ẩn** có cùng cấu trúc với dữ liệu mẫu và làm thay đổi kết quả của câu SQL đáp án. Có thể lưu bản nháp rồi bổ sung dữ liệu sau. Máy chủ kiểm tra cả hai bộ khi xuất bản, và các bài PostgreSQL cài sẵn đã có bộ dữ liệu ẩn. Với bài tự tạo từ bản cũ, bổ sung bộ dữ liệu ẩn rồi xuất bản lại để mở các lượt chấm mới.
 
 
 ---

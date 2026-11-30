@@ -21,7 +21,8 @@ function appendRowIssue(list, label, text) {
 
 function renderComparison(feedback, { actual, comparison }) {
   switch (comparison.state) {
-    case "correct": return "Đúng. Kết quả khớp với đáp án.";
+    case "correct": return "Đúng trên cả dữ liệu mẫu và dữ liệu kiểm tra ẩn.";
+    case "hidden-different": return "Đúng trên dữ liệu mẫu. Câu lệnh chưa đạt trên dữ liệu kiểm tra ẩn.";
     case "sql-error": return "Chưa đúng. PostgreSQL báo lỗi trong câu lệnh của bạn.";
     case "limit": return "Kết quả vượt giới hạn đối chiếu. Mỗi lần chạy hỗ trợ 10 bảng, 100 dòng và 30 cột mỗi bảng.";
   }
@@ -182,7 +183,7 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify({ exerciseId: id, version, sql }),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(60000),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Chưa đối chiếu được bài tập SQL.");
@@ -191,12 +192,15 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
       status.dataset.check = comparison.state;
       status.textContent = renderComparison(feedback, result);
       if (comparison.state !== "correct") {
-        hintSteps = authoredHints.length ? authoredHints : sqlHintSteps({ ...result, sql });
+        hintSteps = comparison.state === "hidden-different"
+          ? ["Dùng bảng và cột trong đề để tính kết quả cho dữ liệu bất kỳ. Kiểm tra các giá trị hoặc danh sách bạn đã nhập cố định.", ...authoredHints].slice(0, 3)
+          : authoredHints.length ? authoredHints : sqlHintSteps({ ...result, sql });
         hintButton.hidden = !hintSteps.length;
       }
       const detail = result.actual.error ? output.textContent
         : comparison.state === "different" ? feedback.innerText : status.textContent;
-      activeAttempt = history.record({ action: "run", outcome: comparison.state, sql, exampleIndex: id, feedback: detail.slice(0, 2800) });
+      const outcome = comparison.state === "hidden-different" ? "different" : comparison.state;
+      activeAttempt = history.record({ action: "run", outcome, sql, exampleIndex: id, feedback: detail.slice(0, 2800) });
 
       if (comparison.progress) {
         const { passed, progress } = comparison;
@@ -211,8 +215,8 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
           detail: { lessonId: lab.dataset.lessonId, progress },
         }));
         status.textContent = correct.size === choices.length
-          ? "Đúng hết. Đã hoàn thành bài học."
-          : "Đúng bài tập này. Còn " + (choices.length - correct.size) + " bài tự thực hành cần làm đúng.";
+          ? "Đúng trên cả hai bộ dữ liệu. Đã hoàn thành bài học."
+          : "Đúng trên cả hai bộ dữ liệu. Còn " + (choices.length - correct.size) + " bài tự thực hành cần làm đúng.";
       }
     } catch (error) {
       renderResults(output, { error: error.message });

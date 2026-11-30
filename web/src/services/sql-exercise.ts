@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PoolClient } from "pg";
+import { executeLabSql, SqlGraderUnavailable, type SqlDisplayResult } from "./sql-grader";
 
 const referenceLimit = 160000;
 const maxExercises = 12;
@@ -30,6 +31,7 @@ export interface SqlExerciseDraft {
   prompt: string;
   guidance?: string;
   setup: string;
+  hiddenSetup?: string;
   answer: string;
   hints: string;
 }
@@ -48,31 +50,66 @@ export interface PublicSqlExercise {
 export interface PublishedSqlExercise extends PublicSqlExercise {
   answer: string;
   reference: SqlComparisonData;
+  hiddenSetup?: string;
+  hiddenReference?: SqlComparisonData;
 }
 
 export function editableSqlExercises(exercises: PublishedSqlExercise[] | null): SqlExerciseDraft[] {
-  return (exercises ?? []).map(({ id, title, prompt, guidance = "", setup, answer, hints }) =>
-    ({ id, title, prompt, guidance, setup, answer, hints: hints.join("\n") }),
+  return (exercises ?? []).map(({ id, title, prompt, guidance = "", setup, hiddenSetup = "", answer, hints }) =>
+    ({ id, title, prompt, guidance, setup, hiddenSetup, answer, hints: hints.join("\n") }),
   );
 }
 
 export const splitSqlExerciseHints = (text: string) => text.split(/\r?\n/).map((hint) => hint.trim()).filter(Boolean);
 
 type PendingExercise = Omit<PublishedSqlExercise, "id"> & { id: number | null };
+type ReferenceCheck = { actual?: SqlDisplayResult; error: string } |
+  { actual: SqlDisplayResult; reference: SqlComparisonData; hiddenReference: SqlComparisonData };
+const sqlText = (limit: number) => z.string().trim().max(limit).refine((value) => !value.includes("\u0000"));
+export const sqlReferenceInput = z.object({
+  setup: sqlText(16000),
+  hiddenSetup: sqlText(16000),
+  answer: sqlText(8000),
+});
+
+export async function checkSqlExerciseReference(
+  { setup, hiddenSetup, answer }: z.infer<typeof sqlReferenceInput>,
+): Promise<ReferenceCheck> {
+  if (!answer) return { error: "Nhập câu SQL đáp án trước khi chạy thử." };
+  if (!hiddenSetup || hiddenSetup === setup) {
+    return { error: "Nhập bộ dữ liệu kiểm tra ẩn riêng cho bài tập." };
+  }
+  const sample = await executeLabSql(setup, answer);
+  if (sample.actual.error) return { actual: sample.actual, error: "Đáp án có lỗi trên dữ liệu mẫu." };
+  if (!sample.comparisonData?.length) {
+    return { actual: sample.actual, error: "Đáp án trên dữ liệu mẫu cần trả bảng kết quả trong giới hạn chấm." };
+  }
+  const hidden = await executeLabSql(hiddenSetup, answer);
+  if (hidden.actual.error) {
+    return { actual: sample.actual, error: "Đáp án có lỗi trên dữ liệu ẩn. Kiểm tra lại phần tạo bảng, nạp dữ liệu và truy vấn." };
+  }
+  if (!hidden.comparisonData?.length) {
+    return { actual: sample.actual, error: "Đáp án trên dữ liệu ẩn cần trả bảng kết quả trong giới hạn chấm." };
+  }
+  if ((await compareSqlExercise(sample.comparisonData, hidden.comparisonData)).state === "correct") {
+    return { actual: sample.actual, error: "Hai bộ dữ liệu cho cùng kết quả. Hãy đổi dữ liệu ẩn để phát hiện đáp án ghi sẵn." };
+  }
+  return { actual: sample.actual, reference: sample.comparisonData, hiddenReference: hidden.comparisonData };
+}
+
 const draftInput = z.object({
   id: z.number().int().min(0).max(2147483647).nullable(),
   title: z.string(), prompt: z.string(), guidance: z.string().default(""),
-  setup: z.string(), answer: z.string(), hints: z.string(),
-  reference: z.unknown().optional(),
+  setup: z.string(), hiddenSetup: z.string().default(""), answer: z.string(), hints: z.string(),
 });
 
-function prepareSqlExercise(
-  draft: SqlExerciseDraft, publish: boolean, reference: unknown, previous: PublishedSqlExercise | undefined,
-): { exercise?: PendingExercise; error?: string } {
+async function prepareSqlExercise(
+  draft: SqlExerciseDraft, publish: boolean, previous: PublishedSqlExercise | undefined,
+): Promise<{ exercise?: PendingExercise; error?: string }> {
   const fields = [
     [draft.title, "Tên bài tập SQL", 150],
     [draft.prompt, "Đề bài SQL", 4000], [draft.guidance ?? "", "Hướng dẫn viết câu lệnh SQL", 1600],
-    [draft.setup, "Dữ liệu mẫu SQL", 16000],
+    [draft.setup, "Dữ liệu mẫu SQL", 16000], [draft.hiddenSetup ?? "", "Dữ liệu kiểm tra ẩn SQL", 16000],
     [draft.answer, "Câu SQL đáp án", 8000], [draft.hints, "Gợi ý SQL", 1600],
   ] as const;
   const invalid = fields.find(([value, , max]) => value.length > max || value.includes("\u0000"));
@@ -82,21 +119,31 @@ function prepareSqlExercise(
     return { error: "Nhập tối đa 3 gợi ý, mỗi gợi ý một dòng và tối đa 500 ký tự." };
   }
   if (!publish) return {};
-  if (!draft.prompt || !draft.answer) {
+  if (!draft.prompt.trim() || !draft.answer.trim()) {
     return { error: "Nhập đề bài và câu SQL đáp án trước khi xuất bản." };
   }
-  const parsed = sqlComparisonData.safeParse(reference);
-  if (!parsed.success || !parsed.data.length) {
-    return { error: "Chạy thử đáp án trong trang quản trị để tạo bảng kết quả dùng chấm bài." };
+  const setup = draft.setup.trim();
+  const hiddenSetup = draft.hiddenSetup?.trim() ?? "";
+  const answer = draft.answer.trim();
+  const sameSample = previous && previous.setup === setup && previous.answer === answer;
+  if (sameSample && previous.hiddenSetup === hiddenSetup && previous.hiddenReference?.length) {
+    const { reference, hiddenReference, version } = previous;
+    return { exercise: { ...draft, setup, answer, hiddenSetup, hints, reference, hiddenReference, version } };
   }
-  const unchanged = previous && previous.setup === draft.setup && previous.answer === draft.answer
-    && previous.reference.length === parsed.data.length && parsed.data.every((table, index) =>
-      table.columns === previous.reference[index].columns &&
-      JSON.stringify(table.rows) === JSON.stringify(previous.reference[index].rows));
-  return { exercise: { ...draft, hints, reference: parsed.data, version: unchanged ? previous.version : randomUUID() } };
+  try {
+    const checked = await checkSqlExerciseReference({ setup, hiddenSetup, answer });
+    if ("error" in checked) return { error: checked.error };
+    const { reference, hiddenReference } = checked;
+    // Adding the first hidden case keeps progress awarded under the original rubric.
+    const version = sameSample && !previous.hiddenReference?.length ? previous.version : randomUUID();
+    return { exercise: { ...draft, setup, answer, hiddenSetup, hints, reference, hiddenReference, version } };
+  } catch (error) {
+    if (error instanceof SqlGraderUnavailable) return { error: error.message };
+    throw error;
+  }
 }
 
-export function prepareSqlExercises(
+export async function prepareSqlExercises(
   encoded: unknown, publish: boolean, published: PublishedSqlExercise[] = [], saved: SqlExerciseDraft[] = [],
 ) {
   const values: SqlExerciseDraft[] = [];
@@ -111,16 +158,13 @@ export function prepareSqlExercises(
 
   const known = new Set([...published, ...saved].map(({ id }) => id));
   const seen = new Set<number>();
-  for (const { reference, ...draft } of parsed.data) {
-    values.push(draft);
-  }
+  values.push(...parsed.data);
   for (const [index, draft] of values.entries()) {
     if (draft.id !== null && (!known.has(draft.id) || seen.has(draft.id))) {
       return { values, exercises, error: "Danh sách bài tập đã thay đổi. Tải lại trang rồi thử lại." };
     }
     if (draft.id !== null) seen.add(draft.id);
-    const result = prepareSqlExercise(draft, publish, parsed.data[index].reference,
-      published.find(({ id }) => id === draft.id));
+    const result = await prepareSqlExercise(draft, publish, published.find(({ id }) => id === draft.id));
     if (result.error) return { values, exercises, error: "Bài tập " + (index + 1) + ". " + result.error };
     if (result.exercise) exercises.push(result.exercise);
   }

@@ -13,8 +13,10 @@ import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
 import { splitSqlLessonAnswer } from "../services/sql-lab";
-import { assignSqlExerciseIds, editableSqlExercises, prepareSqlExercises, reconcileSqlLessonCompletion, splitSqlExerciseHints,
+import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, prepareSqlExercises,
+  reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
+import { SqlGraderUnavailable } from "../services/sql-grader";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -554,11 +556,25 @@ async function renderManage(
 adminRouter.get("/courses/:id", (req, res) => renderManage(req, res, "course"));
 adminRouter.get("/docs/:id", (req, res) => renderManage(req, res, "doc"));
 
-function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson) {
+adminRouter.post("/sql-exercises/verify", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const input = sqlReferenceInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Dữ liệu hoặc câu SQL đáp án không hợp lệ." });
+  try {
+    const checked = await checkSqlExerciseReference(input.data);
+    if ("error" in checked) return res.status(400).json({ error: checked.error, actual: checked.actual });
+    return res.json({ actual: checked.actual });
+  } catch (error) {
+    if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
+    throw error;
+  }
+});
+
+async function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson) {
   const published = current?.sql_exercise ?? [];
   const saved = current?.draft_content?.sqlExercises ?? [];
   const encoded = req.body?.sqlExercises ?? (published.length || saved.length ? null : undefined);
-  const prepared = prepareSqlExercises(current?.sql_fixture_key ? undefined : encoded, publish, published, saved);
+  const prepared = await prepareSqlExercises(current?.sql_fixture_key ? undefined : encoded, publish, published, saved);
   const values: LessonDraft = {
     title: formText(req.body?.title),
     markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
@@ -587,7 +603,7 @@ adminRouter.post("/courses/:id/lessons", async (req, res) => {
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const intent = editorIntent(req);
   const publish = intent === "publish";
-  const input = readLessonForm(req, publish);
+  const input = await readLessonForm(req, publish);
   if (!input.lesson) return renderManage(req, res.status(400), "course", course, input);
   const { title, markdown, ytId, exercises } = input.lesson;
   const assigned = await assignSqlExerciseIds(pool, exercises);
@@ -652,7 +668,7 @@ adminRouter.post("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
   const { course, lesson } = item;
   const intent = editorIntent(req);
   const publish = intent === "publish";
-  const input = readLessonForm(req, publish, lesson);
+  const input = await readLessonForm(req, publish, lesson);
   if (!input.lesson) return res.status(400).render("admin-lesson-edit", {
     title: "Sửa bài học", course, lesson, values: input.values, error: input.error,
   });
