@@ -1,4 +1,5 @@
 const { renderResults } = await import("./sql-lab-ui.mjs" + new URL(import.meta.url).search);
+const { attachRandomSqlPreview } = await import("./admin-sql-random-preview.js" + new URL(import.meta.url).search);
 
 for (const panel of document.querySelectorAll("[data-sql-author]")) {
   const form = panel.closest("form");
@@ -87,6 +88,12 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
       randomField.hidden = entry.randomCount.value === "0";
       resetVerification();
     });
+    const resetRandomPreview = attachRandomSqlPreview(card.querySelector("[data-sql-random-preview]"),
+      [entry.randomCount, entry.fields.randomSetup, entry.fields.answer], () => ({
+        randomCaseCount: Number(entry.randomCount.value),
+        randomSetup: entry.fields.randomSetup.value.trim(),
+        answer: entry.fields.answer.value.trim(),
+      }));
     entry.cases.addEventListener("input", resetVerification);
     const addCase = card.querySelector("[data-sql-hidden-add]");
     const caseTemplate = card.querySelector("[data-sql-hidden-template]");
@@ -116,6 +123,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
     labelCases();
     entry.verify.addEventListener("click", () => void verify(entry));
     entry.remove.addEventListener("click", () => {
+      resetRandomPreview();
       entries.delete(card);
       card.remove();
       updateCards();

@@ -15,9 +15,9 @@ import { renderMd } from "../services/markdown";
 import { getSeededSqlExercise, splitSqlLessonAnswer } from "../services/sql-lab";
 import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, maxHiddenSqlCases, maxRandomSqlCases, prepareSqlExercises,
   randomSqlCaseCount, randomSqlCaseCountInput,
-  reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlReferenceInput,
+  randomSqlPreviewCount, reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlRandomPreviewInput, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
-import { SqlGraderUnavailable } from "../services/sql-grader";
+import { previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -580,6 +580,38 @@ adminRouter.post("/sql-exercises/verify", async (req, res) => {
   }
 });
 
+async function sendSqlRandomPreviews(res: Response, count: number, setup: string, answer: string) {
+  const cancelled = new AbortController();
+  res.once("close", () => cancelled.abort());
+  const errors = {
+    "invalid-setup": "SQL tạo dữ liệu có lỗi. Kiểm tra câu tạo bảng và nạp dữ liệu.",
+    "temporary-setup": "Dùng CREATE TABLE cho bộ ngẫu nhiên. Hãy bỏ TEMP hoặc TEMPORARY.",
+    "large-setup": "Bộ dữ liệu quá lớn để xem trước. Hãy giảm số bản ghi được tạo.",
+  };
+  try {
+    const cases = [];
+    for (let number = 1; number <= count; number++) {
+      if (res.destroyed) return;
+      const preview = await previewRandomLabSql(setup, answer, cancelled.signal);
+      cases.push(preview.state === "preview"
+        ? { number, tables: preview.tables, tableCount: preview.tableCount, answer: preview.answer }
+        : { number, error: errors[preview.state] });
+    }
+    return res.json({ cases });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
+    throw error;
+  }
+}
+
+adminRouter.post("/sql-exercises/random-preview", (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const input = sqlRandomPreviewInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Chọn số bộ ngẫu nhiên và nhập SQL tạo dữ liệu cùng câu SQL đáp án." });
+  return sendSqlRandomPreviews(res, input.data.randomCaseCount, input.data.randomSetup, input.data.answer);
+});
+
 async function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson) {
   const published = current?.sql_exercise ?? [];
   const saved = current?.draft_content?.sqlExercises ?? [];
@@ -666,6 +698,17 @@ interface ManagedLesson {
   draft_content: LessonDraft | null;
   sql_exercise: PublishedSqlExercise[] | null;
 }
+
+adminRouter.post("/courses/:id/lessons/:lessonId/sql-random-preview", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const item = await findManagedLesson(req, res);
+  if (!item) return;
+  const exercise = getSeededSqlExercise(item.lesson.sql_fixture_key);
+  if (!exercise?.randomSetup) return res.status(404).json({ error: "Bài học này chưa có bộ sinh dữ liệu cài sẵn." });
+  const count = randomSqlPreviewCount.safeParse(req.body?.randomCaseCount);
+  if (!count.success) return res.status(400).json({ error: "Chọn từ 1 đến " + maxRandomSqlCases + " bộ dữ liệu ngẫu nhiên để xem trước." });
+  return sendSqlRandomPreviews(res, count.data, exercise.randomSetup, exercise.answer);
+});
 
 function editableLesson(lesson: ManagedLesson) {
   const seeded = getSeededSqlExercise(lesson.sql_fixture_key);

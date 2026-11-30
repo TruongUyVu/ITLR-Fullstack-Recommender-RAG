@@ -16,6 +16,8 @@
 <% } else if (values.sqlRandomCaseCount !== undefined) { %>
   <div class="admin-field-wide">
     <%- include('admin-sql-random-count', { count: values.sqlRandomCaseCount, fieldName: "sqlRandomCaseCount" }) %>
+    <%- include('admin-sql-random-preview', { endpoint: seededSqlPreviewUrl, seeded: true }) %>
+    <script type="module" src="/admin-sql-random-preview.js?v=<%= ASSET_VER %>"></script>
   </div>
 <% } %>
 <%- include('admin-editor-actions') %>

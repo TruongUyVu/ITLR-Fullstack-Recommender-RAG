@@ -522,6 +522,18 @@ body.admin-shell::before {
 }
 .admin-sql-hidden-case button { margin-top: 6px; }
 .admin-sql-random-count { max-width: 280px; }
+.admin-sql-random-preview { display: grid; gap: 8px; margin-top: 8px; }
+.admin-sql-preview-cases { display: grid; gap: 8px; }
+.admin-sql-preview-case {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.admin-sql-preview-case > summary { cursor: pointer; font-weight: 650; }
+.admin-sql-preview-case h4 { margin-top: 12px; }
+.admin-sql-preview-case h5 { margin: 8px 0 4px; overflow-wrap: anywhere; }
+.admin-sql-random-preview[hidden], .admin-sql-preview-cases[hidden] { display: none; }
 .admin-content-form [data-sql-random-field][hidden] { display: none; }
 .sql-exercise-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sql-exercise-count { color: var(--brand-700); font-weight: 650; }

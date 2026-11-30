@@ -96,6 +96,12 @@ type PendingExercise = Omit<PublishedSqlExercise, "id"> & { id: number | null };
 type ReferenceCheck = { actual?: SqlDisplayResult; error: string } |
   { actual?: SqlDisplayResult; reference: SqlComparisonData; hiddenCases: SqlHiddenCase[]; hiddenCount: number };
 const sqlText = (limit: number) => z.string().trim().max(limit).refine((value) => !value.includes("\u0000"));
+export const randomSqlPreviewCount = randomSqlCaseCountInput.min(1);
+export const sqlRandomPreviewInput = z.object({
+  randomCaseCount: randomSqlPreviewCount,
+  randomSetup: sqlText(16000).refine(Boolean),
+  answer: sqlText(8000).refine(Boolean),
+});
 function normalizeHiddenSetups<T extends {
   hiddenSetup?: string; hiddenSetups?: string[]; randomEnabled?: boolean; randomCaseCount?: number;
 }>(

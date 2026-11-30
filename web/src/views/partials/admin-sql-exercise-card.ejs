@@ -30,10 +30,13 @@
     <template data-sql-hidden-template><%- include('admin-sql-hidden-case', { setup: "", number: 1 }) %></template>
     <% const randomCaseCount = exercise?.randomCaseCount ?? (exercise?.randomEnabled ? 1 : 0); %>
     <%- include('admin-sql-random-count', { count: randomCaseCount, fieldName: null }) %>
-    <label data-sql-random-field <% if (randomCaseCount === 0) { %>hidden<% } %>>SQL tạo dữ liệu ngẫu nhiên
-      <span class="muted small">Dùng CREATE TABLE và INSERT với random() hoặc generate_series(). Máy chủ chạy đoạn SQL này riêng cho từng bộ ngẫu nhiên.</span>
-      <textarea class="admin-sql-code" data-sql-key="randomSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO … SELECT … random() …;"><%= exercise?.randomSetup ?? "" %></textarea>
-    </label>
+    <div data-sql-random-field <% if (randomCaseCount === 0) { %>hidden<% } %>>
+      <label>SQL tạo dữ liệu ngẫu nhiên
+        <span class="muted small">Dùng CREATE TABLE và INSERT với random() hoặc generate_series(). Máy chủ chạy đoạn SQL này riêng cho từng bộ ngẫu nhiên.</span>
+        <textarea class="admin-sql-code" data-sql-key="randomSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO … SELECT … random() …;"><%= exercise?.randomSetup ?? "" %></textarea>
+      </label>
+      <%- include('admin-sql-random-preview', { endpoint: "/admin/sql-exercises/random-preview", seeded: false }) %>
+    </div>
   </div>
   <label class="admin-field-wide">Gợi ý SQL <span class="muted small">(tối đa 3, mỗi gợi ý một dòng)</span>
     <textarea data-sql-key="hints" rows="3" maxlength="1600"><%= exercise?.hints ?? '' %></textarea>

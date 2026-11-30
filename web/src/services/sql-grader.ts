@@ -6,6 +6,7 @@ interface DisplayTable {
   rows: (string | null)[][];
   rowCount: number;
   fieldCount: number;
+  hasMoreRows?: boolean;
 }
 
 export type SqlDisplayResult = {
@@ -24,21 +25,29 @@ type RandomSqlResult =
   | { state: "valid"; comparisonData: SqlComparisonData }
   | { state: "correct" | "different" | "invalid-setup" | "temporary-setup" | "large-setup" | "invalid-reference" };
 
+type RandomSqlPreview =
+  | { state: "preview"; tables: { schema: string; name: string; sample: DisplayTable }[];
+      tableCount: number; answer: SqlDisplayResult }
+  | { state: "invalid-setup" | "temporary-setup" | "large-setup" };
+
 export class SqlGraderUnavailable extends Error {
   constructor(readonly status: 429 | 503, message: string) {
     super(message);
   }
 }
 
-async function callSqlGrader<T>(endpoint: "/run" | "/random", body: object, timeout: number): Promise<T> {
+async function callSqlGrader<T>(
+  endpoint: "/run" | "/random" | "/random-preview", body: object, timeout: number, cancelled?: AbortSignal,
+): Promise<T> {
   const origin = process.env.SQL_GRADER_URL || "http://127.0.0.1:8091";
+  const deadline = AbortSignal.timeout(timeout);
   let response: Response;
   try {
     response = await fetch(new URL(endpoint, origin), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
+      signal: cancelled ? AbortSignal.any([deadline, cancelled]) : deadline,
     });
   } catch {
     throw new SqlGraderUnavailable(503, "Dịch vụ thực hành SQL chưa sẵn sàng. Hãy thử lại.");
@@ -56,4 +65,8 @@ export function executeLabSql(setup: string, sql: string): Promise<SqlRunResult>
 
 export function executeRandomLabSql(setup: string, referenceSql: string, sql?: string): Promise<RandomSqlResult> {
   return callSqlGrader("/random", { setup, referenceSql, sql }, 30000);
+}
+
+export function previewRandomLabSql(setup: string, referenceSql: string, cancelled?: AbortSignal): Promise<RandomSqlPreview> {
+  return callSqlGrader("/random-preview", { setup, referenceSql }, 30000, cancelled);
 }

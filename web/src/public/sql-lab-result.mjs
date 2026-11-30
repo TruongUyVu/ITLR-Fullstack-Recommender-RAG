@@ -1,6 +1,6 @@
 import { resultLimits } from "./sql-lab-compare.mjs";
 
-function displayValue(value, type) {
+function displayValue(value, type, limit) {
   if (value === null) return null;
   if (value instanceof Date && Number.isFinite(value.getTime())) {
     const iso = value.toISOString();
@@ -9,7 +9,7 @@ function displayValue(value, type) {
   const text = value && typeof value === "object"
     ? JSON.stringify(value, (_, item) => typeof item === "bigint" ? String(item) : item)
     : String(value);
-  return text.length > 500 ? text.slice(0, 500) + "…" : text;
+  return text.length > limit ? text.slice(0, limit) + "…" : text;
 }
 
 export async function executeSql(PGlite, setup, sql, options = { dataDir: "memory://" }) {
@@ -30,15 +30,15 @@ export async function executeSql(PGlite, setup, sql, options = { dataDir: "memor
   }
 }
 
-export function displayResult(result) {
+export function displayResult(result, limits = resultLimits) {
   if (result.error) return result;
   return {
-    tables: result.tables.slice(0, resultLimits.tables).map((table) => ({
-      fields: table.fields.slice(0, resultLimits.columns).map((field) => field.name),
-      rows: table.rows.slice(0, resultLimits.rows).map((row) =>
-        row.slice(0, resultLimits.columns).map((value, index) => displayValue(value, table.fields[index].dataTypeID)),
+    tables: result.tables.slice(0, limits.tables).map((table) => ({
+      fields: table.fields.slice(0, limits.columns).map((field) => field.name),
+      rows: table.rows.slice(0, limits.rows).map((row) =>
+        row.slice(0, limits.columns).map((value, index) => displayValue(value, table.fields[index].dataTypeID, limits.cellLength ?? 500)),
       ),
-      fieldTypes: table.fields.slice(0, resultLimits.columns).map((field) => field.dataTypeID),
+      fieldTypes: table.fields.slice(0, limits.columns).map((field) => field.dataTypeID),
       rowCount: table.rows.length,
       fieldCount: table.fields.length,
     })),

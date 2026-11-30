@@ -34,7 +34,7 @@ export function renderResults(output, result) {
   for (const [index, item] of result.tables.entries()) {
     const frame = element("div", undefined, "sql-lab-table");
     const table = element("table");
-    const count = item.rowCount > item.rows.length
+    const count = item.hasMoreRows ? item.rows.length + " dòng đầu" : item.rowCount > item.rows.length
       ? item.rows.length + " / " + item.rowCount + " dòng"
       : item.rowCount + " dòng";
     const prefix = result.tableCount > 1 ? "Bảng " + (index + 1) + " · " : "";

@@ -6,6 +6,7 @@ const { PGlite } = require("@electric-sql/pglite");
 
 const memoryOptions = { dataDir: "memory://" };
 const maxRandomSnapshotBytes = 12 * 1024 * 1024;
+const previewLimits = { tables: 8, rows: 20, columns: 15, cellLength: 160 };
 
 async function bootstrap() {
   const modulePath = join(dirname(require.resolve("@electric-sql/pglite")), "pglite.wasm");
@@ -19,7 +20,45 @@ async function bootstrap() {
   }
 }
 
-async function randomSnapshot(setup, options) {
+async function readPreviewTables(db, displayResult) {
+  await db.exec("BEGIN READ ONLY");
+  try {
+    const { rows: tables } = await db.query(
+      `SELECT c.oid::text AS id, n.nspname AS schema, c.relname AS name,
+              pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) AS qualified,
+              count(*) OVER ()::int AS total
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+          AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        ORDER BY n.nspname, c.relname LIMIT $1`,
+      [previewLimits.tables],
+    );
+    const data = [];
+    for (const table of tables) {
+      const { rows: columns } = await db.query(
+        `SELECT pg_catalog.quote_ident(attname) AS name, count(*) OVER ()::int AS total
+           FROM pg_catalog.pg_attribute
+          WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped
+          ORDER BY attnum LIMIT $2`,
+        [table.id, previewLimits.columns],
+      );
+      const fields = columns.map(({ name }) => name).join(", ") || "*";
+      const result = await db.query(
+        `SELECT ${fields} FROM ${table.qualified} LIMIT $1`, [previewLimits.rows + 1], { rowMode: "array" },
+      );
+      const [sample] = displayResult({ tables: [result], affectedRows: 0 }, previewLimits).tables;
+      sample.fieldCount = columns[0]?.total ?? 0;
+      sample.hasMoreRows = sample.rowCount > previewLimits.rows;
+      sample.rowCount = sample.rows.length;
+      data.push({ schema: table.schema, name: table.name, sample });
+    }
+    return { tables: data, tableCount: tables[0]?.total ?? 0 };
+  } finally {
+    await db.exec("ROLLBACK");
+  }
+}
+
+async function randomSnapshot(setup, options, displayPreview) {
   const db = await PGlite.create(options);
   try {
     const precision = 2 ** 47;
@@ -30,9 +69,10 @@ async function randomSnapshot(setup, options) {
     );
     if (tables.temporary) return { state: "temporary-setup" };
     await db.exec("CHECKPOINT");
+    const preview = displayPreview ? await readPreviewTables(db, displayPreview) : undefined;
     const snapshot = await db.dumpDataDir();
     if (snapshot.size > maxRandomSnapshotBytes) return { state: "large-setup" };
-    return { snapshot };
+    return { snapshot, preview };
   } catch {
     return { state: "invalid-setup" };
   } finally {
@@ -43,7 +83,7 @@ async function randomSnapshot(setup, options) {
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
   const { executeSql, displayResult } = await import("../public/sql-lab-result.mjs");
-  const { setup, sql, referenceSql, sandbox } = workerData;
+  const { setup, sql, referenceSql, previewRandom, sandbox } = workerData;
   const options = {
     ...memoryOptions, pgliteWasmModule: sandbox.module, loadDataDir: sandbox.snapshot,
   };
@@ -52,11 +92,15 @@ async function execute() {
     return canonical && encodeURIComponent(JSON.stringify(canonical)).length <= comparisonPayloadLimit ? canonical : null;
   }
   if (referenceSql) {
-    const data = await randomSnapshot(setup, options);
+    const data = await randomSnapshot(setup, options, previewRandom ? displayResult : undefined);
     if (!data.snapshot) return parentPort.postMessage(data);
     // Both queries start from independent copies, including for SQL that writes rows or commits.
     const snapshotOptions = { ...options, loadDataDir: data.snapshot };
-    const expected = bounded(await executeSql(PGlite, "", referenceSql, snapshotOptions));
+    const referenceResult = await executeSql(PGlite, "", referenceSql, snapshotOptions);
+    if (previewRandom) {
+      return parentPort.postMessage({ state: "preview", ...data.preview, answer: displayResult(referenceResult, previewLimits) });
+    }
+    const expected = bounded(referenceResult);
     if (!expected?.length) return parentPort.postMessage({ state: "invalid-reference" });
     const actual = bounded(await executeSql(PGlite, "", sql ?? referenceSql, snapshotOptions));
     const correct = actual && compareCanonicalResults(expected, actual).state === "correct";

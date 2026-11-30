@@ -77,7 +77,8 @@ function execute(res, input) {
 
 const server = http.createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") return json(res, sandbox ? 200 : 503, { ok: !!sandbox });
-  const random = req.url === "/random";
+  const previewRandom = req.url === "/random-preview";
+  const random = previewRandom || req.url === "/random";
   if (req.method !== "POST" || (!random && req.url !== "/run")) return json(res, 404, { error: "Not found" });
   if (!sandbox) return json(res, 503, { error: "Dịch vụ thực hành SQL đang khởi động." });
   const chunks = [];
@@ -97,11 +98,12 @@ const server = http.createServer((req, res) => {
     const validQuery = (sql) => typeof sql === "string" && sql.length <= 8000 && sql.trim() && !sql.includes("\0");
     if (typeof input?.setup !== "string" || input.setup.length > 16000 || input.setup.includes("\0") ||
         (random && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
+        (previewRandom && input.sql !== undefined) ||
         ((!random || input?.sql !== undefined) && !validQuery(input?.sql))) {
       return json(res, 400, { error: "Câu SQL không hợp lệ." });
     }
     if (running >= maxRunning) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
-    try { execute(res, { setup: input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined }); }
+    try { execute(res, { setup: input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined, previewRandom }); }
     catch {
       running -= 1;
       json(res, 503, { error: "Chưa thể chạy SQL lúc này." });
