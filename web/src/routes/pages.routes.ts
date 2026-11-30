@@ -5,7 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
-import { getSeededSqlLab, getSeededSqlWritingGuidance, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
+import { getSeededSqlLab, getSeededSqlExercise, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import type { PublicSqlExercise } from "../services/sql-exercise";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
 import { COURSE_LEVELS, courseResourceLink, visibleCourseRecommendations } from "../services/course-catalog";
@@ -170,57 +170,53 @@ pagesRouter.get("/courses/:id", async (req, res) => {
        FROM attachments WHERE course_id = $1 AND approved ORDER BY id DESC`,
     [id],
   );
-  const lessons = await query<LessonRow & { exercises: PublicSqlExercise[] | null }>(
-    `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
-            (SELECT jsonb_agg(jsonb_build_object(
-              'id', e.item->'id', 'title', e.item->'title', 'prompt', e.item->'prompt', 'setup', e.item->'setup',
-              'hints', e.item->'hints', 'guidance', coalesce(e.item->>'guidance', ''),
-              'version', e.item->'version', 'passed', s.user_id IS NOT NULL
-            ) ORDER BY e.position)
-             FROM jsonb_array_elements(l.sql_exercise) WITH ORDINALITY AS e(item, position)
-             LEFT JOIN lesson_sql_completions s ON s.lesson_id = l.id AND s.user_id = $2
-               AND s.example_index = (e.item->>'id')::int AND s.exercise_version = (e.item->>'version')::uuid
-            ) AS exercises,
-            EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
-       FROM lessons l WHERE l.course_id = $1 AND l.approved AND l.publication_state = 'published'
-      ORDER BY l.sort_order NULLS LAST, l.id`,
-    [id, req.user?.id ?? 0],
+  type Practice = Pick<PublicSqlExercise, "id" | "title" | "prompt" | "hints" | "guidance" | "version">;
+  const lessons = await query<LessonRow & { exercises: Practice[] | null }>(
+    "SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key, " +
+    "(SELECT jsonb_agg(jsonb_build_object(" +
+      "'id', e.item->'id', 'title', e.item->'title', 'prompt', e.item->'prompt', " +
+      "'hints', e.item->'hints', 'guidance', e.item->'guidance', 'version', e.item->'version' " +
+     ") ORDER BY e.position) FROM jsonb_array_elements(l.sql_exercise) WITH ORDINALITY AS e(item, position)) AS exercises, " +
+    "EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done " +
+    "FROM lessons l WHERE l.course_id = $1 AND l.approved AND l.publication_state = 'published' " +
+    "ORDER BY l.sort_order NULLS LAST, l.id", [id, req.user?.id ?? 0],
   );
-  const labs = lessons.map(({ exercises, sql_fixture_key }) => {
-    if (exercises?.length) {
-      return { authored: true, choices: exercises.map((exercise, index) => ({
-        ...exercise, starter: "", label: exercise.title || "Bài tập " + (index + 1),
-      })) };
-    }
-    const lab = getSeededSqlLab(sql_fixture_key);
-    return lab ? { authored: false, choices: lab.starters.map((starter, index) => ({
-      id: index, starter, setup: lab.setup, prompt: "", hints: [], version: "", passed: false,
-      guidance: getSeededSqlWritingGuidance(sql_fixture_key),
-      label: index === 0 && starter ? "Ví dụ trong bài" :
-        lab.starters.length <= 2 ? "Bài tập" : "Bài tập " + index,
-    })) } : null;
-  });
   const hasLessonStats = course.type === "Khóa học" && lessons.length > 0;
-  const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
+  const sqlLessonIds = lessons.filter(lesson => lesson.exercises?.length || getSeededSqlExercise(lesson.sql_fixture_key)).map(lesson => lesson.id);
   const hasSqlLabs = sqlLessonIds.length > 0;
-  const [drafts, activity] = req.user && hasSqlLabs
+  const [drafts, activity, marks] = req.user && hasSqlLabs
     ? await Promise.all([
         query<SqlDraft>(
-          `SELECT lesson_id, example_index, sql_text, revision FROM lesson_sql_drafts
-            WHERE user_id = $1 AND lesson_id = ANY($2::int[])
-            ORDER BY updated_at DESC, example_index`,
+          "SELECT lesson_id, example_index, sql_text, revision FROM lesson_sql_drafts " +
+          "WHERE user_id = $1 AND lesson_id = ANY($2::int[]) ORDER BY updated_at DESC, example_index",
           [req.user.id, sqlLessonIds],
         ),
         getSqlLessonActivity(req.user.id, sqlLessonIds),
+        query<{ lesson_id: number; example_index: number; version: string }>(
+          "SELECT lesson_id, example_index, exercise_version::text AS version FROM lesson_sql_completions " +
+          "WHERE user_id = $1 AND lesson_id = ANY($2::int[])", [req.user.id, sqlLessonIds],
+        ),
       ])
-    : [[], []];
+    : [[], [], []];
+  const passed = new Set(marks.map(mark => [mark.lesson_id, mark.example_index, mark.version].join(":")));
+  const labs = lessons.map((lesson) => {
+    const lab = getSeededSqlLab(lesson.sql_fixture_key);
+    const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
+    const exercises: Practice[] = lesson.exercises?.length ? lesson.exercises : seeded ? [seeded] : [];
+    if (!exercises.length) return null;
+    const choices = exercises.map(({ id, title, prompt, hints, guidance, version }, index) => ({
+      id, prompt, hints, guidance, version, label: title || "Bài tập " + (index + 1),
+      passed: passed.has([lesson.id, id, version].join(":")),
+    }));
+    const demos = lab?.starters.flatMap((sql, index) => sql ? [{ id: index, sql }] : []) ?? [];
+    return { choices, demos, demoSetup: lab?.setup ?? "", legacyCompletion: lesson.done && choices.some(choice => !choice.passed) };
+  });
   const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
   const validDrafts = drafts.filter((draft) =>
     labByLesson.get(draft.lesson_id)?.choices.some((choice) => choice.id === draft.example_index),
   );
-  const hasAuthoredSql = labs.some((lab) => lab?.authored);
-  if (enrollment && (enrollment.tracked || hasAuthoredSql || (id < -1 && lessons.length))) {
+  if (enrollment && (enrollment.tracked || hasSqlLabs || (id < -1 && lessons.length))) {
     enrollment = summarizeLessonProgress(lessons.length, lessons.filter((lesson) => lesson.done).length);
   }
   res.render("course", {
@@ -233,12 +229,12 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     attachments,
     hasLessonStats,
     hasSqlLabs,
-    hasAuthoredSql,
     resumeLessonId: validDrafts[0]?.lesson_id,
     lessons: lessons.map((lesson, index) => {
       const lab = labs[index];
       const markdown = lesson.body_markdown || "";
-      const content = lab ? splitSqlLessonAnswer(markdown).lesson : markdown;
+      const content = lab ? splitSqlLessonAnswer(markdown).lesson
+        .replace("Bấm **Chạy SQL** để tạo các bảng và nạp dữ liệu ngay trong bài.", "Dùng mục **Ví dụ minh họa** để xem cách tạo bảng và nạp dữ liệu.") : markdown;
       return {
         ...lesson,
         html: content ? renderMd(content) : null,

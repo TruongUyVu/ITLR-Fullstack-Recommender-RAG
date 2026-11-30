@@ -10,7 +10,7 @@ export function runSqlWorker(workerUrl, options) {
     const worker = new Worker(workerUrl, { type: "module" });
     const timer = window.setTimeout(() => {
       finish(reject, new Error("Quá thời gian chạy. Thử câu lệnh nhỏ hơn hoặc thêm LIMIT."));
-    }, options.answerSQL === undefined ? 20000 : 35000);
+    }, 20000);
     function finish(callback, value) {
       window.clearTimeout(timer);
       worker.terminate();

@@ -23,7 +23,7 @@ function createId() {
   return hex.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
 }
 
-export function createSqlHistory(lab, choiceLabels, replay) {
+export function createSqlHistory(lab, choiceLabels, replay, archivedLabels = new Map()) {
   const panel = lab.querySelector(".sql-lab-history");
   const notice = panel.querySelector(".sql-history-status");
   const list = panel.querySelector(".sql-history-entries");
@@ -48,7 +48,7 @@ export function createSqlHistory(lab, choiceLabels, replay) {
       card.dataset.attempt = attempt.id;
       card.open = open.has(attempt.id);
       const when = dateFormat.format(new Date(attempt.createdAt));
-      const label = choiceLabels.get(attempt.exampleIndex) || "Bài tập đã gỡ";
+      const label = choiceLabels.get(attempt.exampleIndex) || archivedLabels.get(attempt.exampleIndex) || "Bài tập đã gỡ";
       const action = attempt.action === "check" ? "Kiểm tra" : "Chạy SQL";
       card.append(element("summary", when + " · " + label + " · " + action + " · " + outcomeLabels[attempt.outcome]));
       const body = element("div");

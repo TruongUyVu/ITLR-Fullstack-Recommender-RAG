@@ -16,6 +16,7 @@ COPY . .
 RUN npm run build \
  && cp -r src/views dist/views \
  && cp -r src/public dist/public \
+ && cp -r src/grader dist/grader \
  && cp src/db/schema.sql dist/db/schema.sql \
  && cp -r src/db/fixtures dist/db/fixtures
 

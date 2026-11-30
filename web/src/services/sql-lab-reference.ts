@@ -1,32 +1,20 @@
-import { PGlite } from "@electric-sql/pglite";
-import { getSeededSqlLab } from "./sql-lab";
+import { executeLabSql } from "./sql-grader";
+import type { SqlComparisonData } from "./sql-exercise";
+import type { SeededSqlExercise } from "./sql-lab";
 
-const references = new Map<string, Promise<string>>();
-let queue: Promise<unknown> = Promise.resolve();
+const references = new Map<string, Promise<SqlComparisonData>>();
 
-export function sqlExerciseReference(fixtureKey: string, example: number) {
-  const lab = getSeededSqlLab(fixtureKey);
-  const sql = lab?.examples[example];
-  if (!lab || !sql || lab.starters[example]) return null;
-
-  const key = JSON.stringify([fixtureKey, example]);
-  const cached = references.get(key);
+export function sqlExerciseReference(exercise: Pick<SeededSqlExercise, "setup" | "answer" | "version">): Promise<SqlComparisonData> {
+  const cached = references.get(exercise.version);
   if (cached) return cached;
 
-  // Only repository-authored SQL runs here. Learner SQL stays in the browser worker.
-  const build = queue.then(async () => {
-    const db = await PGlite.create();
-    try {
-      if (lab.setup) await db.exec(lab.setup);
-      const results = await db.exec(sql, { rowMode: "array" });
-      const tables = results.filter(({ fields }) => fields.length)
-        .map(({ fields, rows }) => ({ fields, rows }));
-      return JSON.stringify(tables, (_, value) => typeof value === "bigint" ? String(value) : value);
-    } finally {
-      await db.close();
-    }
+  const reference = executeLabSql(exercise.setup, exercise.answer).then(({ actual, comparisonData }) => {
+    if (actual.error || !comparisonData?.length) throw new Error("Không tạo được dữ liệu đối chiếu SQL.");
+    return comparisonData;
+  }).catch((error) => {
+    references.delete(exercise.version);
+    throw error;
   });
-  queue = build.catch(() => { references.delete(key); });
-  references.set(key, build);
-  return build;
+  references.set(exercise.version, reference);
+  return reference;
 }

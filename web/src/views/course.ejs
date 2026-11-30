@@ -1,7 +1,7 @@
 <%- include('partials/header') %>
 
 <% var isContentAdmin = !!(user && user.role === 'admin'); %>
-<% const byLesson = hasAuthoredSql || course.item_id < -1 && hasLessonStats; %>
+<% const byLesson = hasSqlLabs || course.item_id < -1 && hasLessonStats; %>
 
 <a class="back" href="/search">Khám phá</a>
 
@@ -54,7 +54,7 @@
 <section class="lessons" id="bai-hoc">
   <h2 class="section-title">Bài học</h2>
   <% if (lessons.length) { %>
-    <p class="muted small"><%= hasSqlLabs ? "Bài SQL tự hoàn thành khi bạn kiểm tra đáp án đúng." : "Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ." %></p>
+    <p class="muted small"><%= hasSqlLabs ? "Chạy SQL đúng tất cả bài tự thực hành để hoàn thành bài học." : "Đánh dấu hoàn thành sau mỗi bài để cập nhật tiến độ." %></p>
     <div class="lesson-list">
       <% const nextWritten = lessons.find(lesson => lesson.id === resumeLessonId) || lessons.find(lesson => (lesson.html || lesson.lab) && !lesson.done); %>
       <% lessons.forEach(function(l, i){ %>
@@ -73,7 +73,7 @@
           <% if (l.youtube_id) { %>
             <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= l.youtube_id %>" title="<%= l.title %>" allowfullscreen loading="lazy"></iframe></div>
           <% } %>
-          <% if (l.lab?.authored) { %>
+          <% if (l.lab) { %>
             <span class="lesson-done small muted" aria-live="polite"><%= l.done ? '✓ Đã hoàn thành' : 'Hoàn thành khi làm đúng tất cả bài tập SQL.' %></span>
           <% } else { %>
             <button class="lesson-done btn-ghost" type="button" data-lesson="<%= l.id %>" data-done="<%= l.done %>"><%= l.done ? '✓ Đã hoàn thành' : 'Đánh dấu hoàn thành' %></button>

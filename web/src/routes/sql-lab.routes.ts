@@ -4,8 +4,9 @@ import { pool, query } from "../db/pool";
 import { requireAuth } from "../middleware/auth";
 import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
+import { executeLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlLessonActivity, setLessonCompletion, withCourseProgress } from "../services/lesson-progress";
-import { compareSqlExercise, sqlComparisonData, type SqlComparisonData } from "../services/sql-exercise";
+import { compareSqlExercise } from "../services/sql-exercise";
 
 export const sqlLabRouter = Router();
 const lessonId = z.coerce.number().int().positive().max(2147483647);
@@ -83,67 +84,64 @@ sqlLabRouter.put("/lessons/:id/sql-attempts/:attempt", requireAuth, async (req, 
   res.json({ createdAt, activity });
 });
 
-sqlLabRouter.get("/lessons/:id/sql-reference", requireAuth, async (req, res) => {
-  const id = lessonId.safeParse(req.params.id);
-  const choice = exampleIndex.safeParse(req.query.example);
-  if (!id.success || !choice.success) return res.status(400).json({ error: "Câu thực hành không hợp lệ." });
-
-  const lesson = await findLessonSqlLab(pool, id.data);
-  const reference = lesson?.fixtureKey && lesson.starters[choice.data] === ""
-    ? sqlExerciseReference(lesson.fixtureKey, choice.data) : null;
-  if (!reference) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
-
-  res.set("Cache-Control", "private, no-store").type("json").send(await reference);
-});
-
-const sqlCheckInput = z.object({
-  exerciseId: z.number().int().min(0).max(2147483647).default(0),
+const activeGraders = new Set<number>();
+const attemptSql = z.object({
+  exerciseId: exampleIndex,
   version: z.string().uuid(),
-  results: sqlComparisonData,
+  sql: z.string().trim().min(1).max(8000).refine((value) => !value.includes("\u0000")),
 });
 
 sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const id = lessonId.safeParse(req.params.id);
-  const input = sqlCheckInput.safeParse(req.body);
-  if (!id.success || !input.success) return res.status(400).json({ error: "Kết quả đối chiếu không hợp lệ." });
+  const input = attemptSql.safeParse(req.body);
+  if (!id.success || !input.success) return res.status(400).json({ error: "Nhập câu SQL hợp lệ trước khi chạy." });
 
   const target = await findLessonSqlLab(pool, id.data);
-  if (!target?.authored) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
-  const lesson = id.data;
-  const userId = req.user!.id;
-  const { courseId } = target;
-  const { exerciseId, version, results } = input.data;
-  const outcome = await withCourseProgress(userId, courseId, async (client) => {
-    const { rows: [exercise] } = await client.query<{ version: string; reference: SqlComparisonData }>(
-      `SELECT e.item->>'version' AS version, e.item->'reference' AS reference
-         FROM lessons l JOIN courses c ON c.item_id = l.course_id
-         CROSS JOIN LATERAL jsonb_array_elements(l.sql_exercise) AS e(item)
-        WHERE l.id = $1 AND (e.item->>'id')::int = $2 AND l.approved
-          AND l.publication_state = 'published' AND c.publication_state = 'published'
-        FOR SHARE OF l, c`, [lesson, exerciseId],
-    );
-    if (exercise?.version !== version) return null;
-    const comparison = await compareSqlExercise(exercise.reference, results);
-    if (comparison.state !== "correct") return comparison;
+  if (!target) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
+  const { exerciseId, version, sql } = input.data;
+  const exercise = target.exercises.find((value) => value.id === exerciseId && value.version === version);
+  const changed = "Bài tập đã được cập nhật. Tải lại trang để dùng dữ liệu mới.";
+  if (!exercise) return res.status(409).json({ error: changed });
 
-    await client.query(
-      `INSERT INTO lesson_sql_completions (user_id, lesson_id, example_index, exercise_version)
-       VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, lesson_id, example_index)
-       DO UPDATE SET exercise_version = EXCLUDED.exercise_version`, [userId, lesson, exerciseId, version],
-    );
-    const { rows: marks } = await client.query<{ id: number; passed: boolean }>(
-      `SELECT (e.item->>'id')::int AS id, s.user_id IS NOT NULL AS passed
-         FROM lessons l CROSS JOIN LATERAL jsonb_array_elements(l.sql_exercise) AS e(item)
-         LEFT JOIN lesson_sql_completions s ON s.lesson_id = l.id AND s.user_id = $2
-          AND s.example_index = (e.item->>'id')::int AND s.exercise_version = (e.item->>'version')::uuid
-        WHERE l.id = $1`, [lesson, userId],
-    );
-    const passed = marks.filter((mark) => mark.passed).map((mark) => mark.id);
-    const progress = await setLessonCompletion(client, userId, courseId, lesson, passed.length === marks.length);
-    return { ...comparison, passed, progress };
-  });
-  if (!outcome) {
-    return res.status(409).json({ error: "Bài tập đã được cập nhật. Tải lại trang để kiểm tra với dữ liệu mới." });
+  const userId = req.user!.id;
+  if (activeGraders.has(userId)) return res.status(429).json({ error: "Một câu SQL của bạn đang chạy. Hãy đợi kết quả." });
+  activeGraders.add(userId);
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const { actual, comparisonData } = await executeLabSql(exercise.setup, sql);
+    if (actual.error || !comparisonData) {
+      return res.json({ actual, comparison: { state: actual.error ? "sql-error" : "limit" } });
+    }
+    const reference = exercise.reference ?? await sqlExerciseReference(exercise);
+    const comparison = await compareSqlExercise(reference, comparisonData);
+    if (comparison.state !== "correct") return res.json({ actual, comparison });
+
+    const { courseId } = target;
+    const lesson = id.data;
+    const outcome = await withCourseProgress(userId, courseId, async (client) => {
+      const current = await findLessonSqlLab(client, lesson);
+      if (current?.courseId !== courseId || !current.exercises.some((e) => e.id === exerciseId && e.version === version)) return null;
+      await client.query(
+        "INSERT INTO lesson_sql_completions (user_id, lesson_id, example_index, exercise_version) " +
+        "VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, lesson_id, example_index) " +
+        "DO UPDATE SET exercise_version = EXCLUDED.exercise_version", [userId, lesson, exerciseId, version],
+      );
+      const { rows: saved } = await client.query<{ id: number; version: string }>(
+        "SELECT example_index AS id, exercise_version::text AS version FROM lesson_sql_completions " +
+        "WHERE lesson_id = $1 AND user_id = $2", [lesson, userId],
+      );
+      const versions = new Map(saved.map(({ id, version }) => [id, version]));
+      const passed = current.exercises.filter((e) => versions.get(e.id) === e.version).map((e) => e.id);
+      const previous = await client.query("SELECT 1 FROM lesson_progress WHERE lesson_id = $1 AND user_id = $2", [lesson, userId]);
+      const progress = await setLessonCompletion(client, userId, courseId, lesson,
+        !!previous.rowCount || passed.length === current.exercises.length);
+      return { ...comparison, passed, progress };
+    });
+    return outcome ? res.json({ actual, comparison: outcome }) : res.status(409).json({ error: changed });
+  } catch (error) {
+    if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
+    throw error;
+  } finally {
+    activeGraders.delete(userId);
   }
-  res.set("Cache-Control", "private, no-store").json(outcome);
 });

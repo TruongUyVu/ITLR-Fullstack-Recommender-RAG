@@ -137,17 +137,24 @@ apiRouter.post("/save", requireAuth, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Dữ liệu không hợp lệ." });
   const { course_id, status = "saved", progress = 0 } = parsed.data;
 
-  const rows = await query<{ status: string; progress: number }>(
-    `INSERT INTO enrollments (user_id, course_id, status, progress, updated_at)
-       SELECT $1, c.item_id, $3, $4, now() FROM courses c
-        WHERE c.item_id = $2 AND c.publication_state = 'published' FOR SHARE OF c
-     ON CONFLICT (user_id, course_id)
-       DO UPDATE SET status = EXCLUDED.status, progress = EXCLUDED.progress, updated_at = now()
-     RETURNING status, progress`,
-    [req.user!.id, course_id, status, progress]
-  );
-  if (!rows.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
-  res.json({ ok: true, enrollment: rows[0] });
+  const enrollment = await withCourseProgress(req.user!.id, course_id, async (client) => {
+    const { rows: [course] } = await client.query<{ graded: boolean }>(
+      "SELECT EXISTS (SELECT 1 FROM lessons l WHERE l.course_id = c.item_id AND l.approved " +
+      "AND l.publication_state = 'published' AND (l.sql_exercise IS NOT NULL OR l.sql_fixture_key IS NOT NULL)) AS graded " +
+      "FROM courses c WHERE c.item_id = $1 AND c.publication_state = 'published' FOR SHARE OF c", [course_id],
+    );
+    if (!course) return null;
+    if (course.graded) return recomputeProgress(client, req.user!.id, course_id);
+    const { rows: [saved] } = await client.query<{ status: string; progress: number }>(
+      "INSERT INTO enrollments (user_id, course_id, status, progress, updated_at) VALUES ($1,$2,$3,$4,now()) " +
+      "ON CONFLICT (user_id, course_id) DO UPDATE SET status = EXCLUDED.status, " +
+      "progress = EXCLUDED.progress, updated_at = now() RETURNING status, progress",
+      [req.user!.id, course_id, status, progress],
+    );
+    return saved;
+  });
+  if (!enrollment) return res.status(404).json({ error: "Khóa học không tồn tại." });
+  res.json({ ok: true, enrollment });
 });
 
 apiRouter.post("/unsave", requireAuth, async (req, res) => {
@@ -405,7 +412,7 @@ apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
     return res.status(400).json({ error: "ID không hợp lệ." });
   }
-  const visibleLesson = `SELECT l.course_id, l.sql_exercise IS NOT NULL AS authored
+  const visibleLesson = `SELECT l.course_id, (l.sql_exercise IS NOT NULL OR l.sql_fixture_key IS NOT NULL) AS graded
      FROM lessons l JOIN courses c ON c.item_id = l.course_id
      WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published'`;
   const rows = await query<{ course_id: number }>(visibleLesson, [id]);
@@ -413,9 +420,9 @@ apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   const undo = req.body?.undo === true || req.body?.undo === "true";
   const courseId = rows[0].course_id;
   const result = await withCourseProgress(req.user!.id, courseId, async (client) => {
-    const active = await client.query<{ authored: boolean }>(visibleLesson + " FOR SHARE OF l, c", [id]);
+    const active = await client.query<{ graded: boolean }>(visibleLesson + " FOR SHARE OF l, c", [id]);
     if (!active.rowCount) return null;
-    if (active.rows[0].authored) return "sql-required" as const;
+    if (active.rows[0].graded) return "sql-required" as const;
     return setLessonCompletion(client, req.user!.id, courseId, id, !undo);
   });
   if (!result) return res.status(404).json({ error: "Bài học không tồn tại." });
@@ -427,8 +434,7 @@ const sqlDraftSchema = z.object({
   exampleIndex: z.number().int().nonnegative(),
   sql: z.string().max(8000).refine((value) => !value.includes("\u0000")),
   revision: z.number().int().min(0).max(2147483647),
-  complete: z.boolean().optional(),
-}).refine((draft) => !draft.complete || draft.sql.trim().length > 0);
+});
 
 apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
   const id = Number(req.params.id);
@@ -438,7 +444,7 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
   }
 
   const userId = req.user!.id;
-  const { exampleIndex, sql, revision, complete } = input.data;
+  const { exampleIndex, sql, revision } = input.data;
   const target = await findLessonSqlLab(pool, id);
   if (!target) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
   const { courseId } = target;
@@ -464,16 +470,14 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
        RETURNING revision`,
       [...key, sql],
     );
-    // Checking runs in the browser. Completion is the same self-reported progress as the lesson button.
-    const progress = complete && !lesson.authored ? await setLessonCompletion(client, userId, courseId, id, true) : null;
-    return { kind: "saved", revision: saved.revision, progress } as const;
+    return { kind: "saved", revision: saved.revision } as const;
   });
 
   if (result.kind === "not-found") return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
   if (result.kind === "conflict") {
     return res.status(409).json({ error: "Bản nháp đã được sửa ở một tab khác.", revision: result.revision });
   }
-  res.json({ revision: result.revision, progress: result.progress });
+  res.json({ revision: result.revision });
 });
 
 apiRouter.delete("/lessons/:id", requireAdmin, async (req, res) => {

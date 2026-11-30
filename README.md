@@ -231,6 +231,9 @@ pip install -r requirements.txt
 python scripts/build_all.py                        # build artifacts (generate → model → embeddings → cf)
 python -m uvicorn itlr.api.server:app --port 8000  # recommender (:8000)
 
+# terminal riêng cho chấm SQL
+cd web && npm install && npm run grade:sql
+
 # terminal khác:
 cd web && npm install
 cp .env.example .env                             # sửa DATABASE_URL cho khớp Postgres máy bạn
@@ -329,7 +332,8 @@ npm run migrate
 npm run seed:postgresql
 ```
 
-Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Trong từng bài, bấm **Kiểm tra đáp án** để chạy cả hai truy vấn và xem dòng thiếu, thừa hoặc có giá trị khác. Khi chưa đúng, bấm **Gợi ý** để xem từng bước. **Lịch sử làm bài** lưu câu SQL đã chạy, lỗi và các gợi ý đã mở để bạn nạp lại khi cần. Trong bài tập và bài tổng kết, bạn tự viết SQL từ đề bài và gợi ý. **Chạy đáp án** có trong các ví dụ minh họa. Web tự lưu SQL theo tài khoản, bài học và câu mẫu đã chọn. Kết quả đúng tự ghi nhận hoàn thành để cập nhật tiến độ. Mỗi lượt chạy dùng dữ liệu mẫu riêng trong trình duyệt. Nếu thực hành bằng psql hoặc pgAdmin, chạy các truy vấn trong cùng một phiên để dùng chung các bảng tạm.
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Mỗi lượt chạy dùng dữ liệu mẫu và tự đối chiếu kết quả. Bài học ghi nhận hoàn thành sau khi tất cả bài tập bắt buộc trả đúng kết quả. Khi chưa đúng, học viên xem chi tiết sai khác, mở gợi ý từng bước hoặc nạp lại câu SQL từ lịch sử. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
+
 
 ---
 

@@ -4,7 +4,7 @@
 
 Tạo một danh mục khóa học, danh sách học viên và bảng ghi danh. Khóa chính nhận diện từng hàng. Hai khóa ngoại trong bảng ghi danh nối học viên với khóa học. Khóa chính ghép ngăn một người ghi danh hai lần vào cùng một khóa.
 
-Bấm **Chạy SQL** để tạo các bảng và nạp dữ liệu ngay trong bài. Mỗi lượt chạy trong web bắt đầu từ trạng thái mẫu. Nếu dùng pgAdmin hoặc psql, hãy chạy khối dưới đây một lần rồi giữ nguyên kết nối cho các bài sau vì bảng tạm biến mất khi ngắt kết nối.
+Dùng mục **Ví dụ minh họa** để xem cách tạo bảng và nạp dữ liệu. Mỗi lượt chạy trong web bắt đầu từ trạng thái mẫu. Nếu dùng pgAdmin hoặc psql, hãy chạy khối dưới đây một lần rồi giữ nguyên kết nối cho các bài sau vì bảng tạm biến mất khi ngắt kết nối.
 
 ~~~sql
 CREATE TEMP TABLE lab_students (

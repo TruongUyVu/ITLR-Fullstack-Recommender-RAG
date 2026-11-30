@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
+import type { PublishedSqlExercise } from "./sql-exercise";
 
 export const POSTGRESQL_COURSE_ID = -1;
 
@@ -14,6 +15,7 @@ export interface SqlDraft {
 
 interface SqlLab {
   setup: string;
+  practiceSetup: string;
   examples: string[];
   starters: string[];
 }
@@ -48,6 +50,7 @@ export function getPostgreSQLLabs(courseId: number, lessons: Pick<LessonRow, "bo
     const examples = items.map(({ sql }) => sql);
     return {
       setup: examples.includes(setup) ? "" : setup,
+      practiceSetup: setup,
       examples,
       starters: items.map(({ sql, solved }) => solved ? "" : sql),
     };
@@ -84,21 +87,55 @@ export function getSeededSqlWritingGuidance(key: string | null): string {
   return key ? seededWritingGuidance.get(key) || "" : "";
 }
 
+export type SeededSqlExercise = Omit<PublishedSqlExercise, "reference"> & { reference?: undefined };
+
+const seededExercises = new Map([
+  ["Thiết kế bảng và nạp dữ liệu", {
+    id: 1, version: "3e6a6762-7529-49fc-829a-252a088dfe38",
+    prompt: "Liệt kê mã học viên và ngày ghi danh của tất cả lượt ghi danh. Trả về hai cột theo thứ tự student_id, enrolled_on.",
+    hints: ["Mỗi lượt ghi danh là một dòng trong bảng lab_enrollments.", "Chọn đúng hai cột trong đề, theo thứ tự đã nêu."],
+    answer: "SELECT student_id, enrolled_on FROM lab_enrollments ORDER BY enrolled_on;",
+  }],
+  ["Lọc dữ liệu và kết hợp bảng", {
+    id: 1, version: "a7c3768c-2947-4a5f-9019-5260a8d09cf5",
+    prompt: "Tìm học viên chưa đăng ký khóa nào. Trả về một cột họ và tên.",
+    hints: ["Bắt đầu từ danh sách học viên, kể cả người chưa có lượt ghi danh.", "Xem giá trị ở phía bảng ghi danh khi không tìm được bản ghi tương ứng."],
+    answer: undefined,
+  }],
+  ["Thống kê tiến độ theo khóa", {
+    id: 1, version: "f734ce15-9810-4b86-9afa-ffc331b9dec7",
+    prompt: "Chỉ giữ các khóa có ít nhất hai lượt ghi danh. Trả về tên khóa, tổng lượt ghi danh, số lượt hoàn thành và tỷ lệ hoàn thành, theo thứ tự đó.",
+    hints: ["Tính tổng lượt ghi danh của từng khóa trước khi lọc.", "Điều kiện ở đây áp dụng cho kết quả tính theo nhóm."],
+    answer: undefined,
+  }],
+  ["Bài tổng kết — cập nhật và kiểm tra giao dịch", {
+    id: 0, version: "cf3f1004-4807-4b0e-81b4-156876d8d97d",
+    prompt: "Cập nhật trạng thái của An trong khóa SQL phân tích rồi hoàn tác. Trả về lần lượt bản ghi đã cập nhật, tổng số lượt hoàn thành trong giao dịch và trạng thái của An sau khi hoàn tác.",
+    hints: ["Xác định đúng một lượt ghi danh theo cả học viên và khóa học.", "Kiểm tra trạng thái ở hai thời điểm, trước và sau khi hoàn tác."],
+    answer: undefined,
+  }],
+]);
+
+export function getSeededSqlExercise(key: string | null): SeededSqlExercise | undefined {
+  if (!key) return undefined;
+  const exercise = seededExercises.get(key);
+  const lab = getSeededSqlLab(key);
+  const answer = exercise?.answer ?? (exercise && lab?.examples[exercise.id]);
+  if (!exercise || !lab || !answer) return undefined;
+  return { ...exercise, answer, title: "Bài tập tự thực hành", setup: lab.practiceSetup,
+    guidance: getSeededSqlWritingGuidance(key) };
+}
+
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
-  const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; authored_ids: number[] }>(
-    `SELECT l.course_id, l.sql_fixture_key, ARRAY(
-        SELECT (exercise->>'id')::int FROM jsonb_array_elements(l.sql_exercise) AS exercise
-      ) AS authored_ids
-       FROM lessons l JOIN courses c ON c.item_id = l.course_id
-      WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published'
-      FOR SHARE OF l, c`,
-    [lessonId],
+  const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; sql_exercise: PublishedSqlExercise[] | null }>(
+    "SELECT l.course_id, l.sql_fixture_key, l.sql_exercise " +
+    "FROM lessons l JOIN courses c ON c.item_id = l.course_id " +
+    "WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published' " +
+    "FOR SHARE OF l, c", [lessonId],
   );
   if (!lesson) return null;
-  if (lesson.authored_ids.length) {
-    return { courseId: lesson.course_id, exampleIds: lesson.authored_ids, starters: [], fixtureKey: null, authored: true };
-  }
-  const lab = getSeededSqlLab(lesson?.sql_fixture_key);
-  return lab ? { courseId: lesson.course_id, exampleIds: lab.starters.map((_, i) => i),
-    starters: lab.starters, fixtureKey: lesson.sql_fixture_key, authored: false } : null;
+  const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
+  const exercises = lesson.sql_exercise?.length ? lesson.sql_exercise : seeded ? [seeded] : [];
+  if (!exercises.length) return null;
+  return { courseId: lesson.course_id, exercises, exampleIds: exercises.map(({ id }) => id) };
 }

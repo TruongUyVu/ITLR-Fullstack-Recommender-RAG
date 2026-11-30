@@ -15,11 +15,11 @@
     const notice = lab.querySelector(".sql-lab-save-status");
     const retry = lab.querySelector("[data-sql-save-retry]");
     const stored = new Map(JSON.parse(lab.dataset.drafts).map((draft) => [draft.example_index, draft]));
-    const drafts = new Map(choices.map(({ id: index, starter }) => {
+    const drafts = new Map(choices.map(({ id: index }) => {
       const saved = stored.get(index);
       const key = "itlr:sql-draft:" + userId + ":" + lessonId + ":" + index;
       const pending = readPending(key);
-      const savedSql = saved?.sql_text ?? starter;
+      const savedSql = saved?.sql_text ?? "";
       const revision = saved?.revision ?? 0;
       const recovered = typeof pending?.sql === "string";
       const sql = recovered ? pending.sql : savedSql;
@@ -29,7 +29,6 @@
       return [index, {
         index, key, sql, savedSql, revision, conflict,
         editedAt: recovered ? pending.editedAt || 0 : 0,
-        verifiedSql: recovered && pending.complete ? sql : null,
         sentSql: null, saving: false, error: "", timer: 0, queue: Promise.resolve(),
       }];
     }));
@@ -41,7 +40,7 @@
     editor.value = drafts.get(selected).sql;
 
     function dirty(draft) {
-      return draft.sql !== draft.savedSql || draft.verifiedSql !== null || draft.sentSql !== null;
+      return draft.sql !== draft.savedSql || draft.sentSql !== null;
     }
 
     function remember(draft) {
@@ -52,7 +51,7 @@
         }
         sessionStorage.setItem(draft.key, JSON.stringify({
           sql: draft.sql, revision: draft.revision, sentSql: draft.sentSql,
-          complete: draft.verifiedSql === draft.sql, editedAt: draft.editedAt,
+          editedAt: draft.editedAt,
         }));
       } catch {
         // Saving to the account still works when browser storage is unavailable.
@@ -80,7 +79,6 @@
         if (!dirty(draft) && (!force || draft.revision)) return true;
 
         const sql = draft.sql;
-        const complete = draft.verifiedSql === sql;
         draft.saving = true;
         draft.error = "";
         draft.sentSql = sql;
@@ -91,7 +89,7 @@
           const response = await fetch("/api/lessons/" + lessonId + "/sql-draft", {
             method: "PUT",
             headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-            body: JSON.stringify({ exampleIndex: index, sql, revision: draft.revision, complete }),
+            body: JSON.stringify({ exampleIndex: index, sql, revision: draft.revision }),
             keepalive: true,
             signal: AbortSignal.timeout(12000),
           });
@@ -107,13 +105,6 @@
           draft.revision = result.revision;
           draft.savedSql = sql;
           draft.sentSql = null;
-          if (complete && draft.verifiedSql === sql) draft.verifiedSql = null;
-          if (result.progress) {
-            document.dispatchEvent(new CustomEvent("course:lesson-progress", {
-              detail: { lessonId, progress: result.progress },
-            }));
-            lab.dispatchEvent(new CustomEvent("sql-lab:draft-completed", { detail: { exampleIndex: index } }));
-          }
           return true;
         } catch {
           draft.error = "Chưa lưu được SQL. Hãy thử lại khi có kết nối.";
@@ -132,7 +123,6 @@
       const draft = drafts.get(selected);
       draft.sql = editor.value;
       draft.editedAt = Date.now();
-      if (draft.verifiedSql !== draft.sql) draft.verifiedSql = null;
       draft.error = "";
       remember(draft);
       render();
@@ -146,14 +136,6 @@
       selected = index;
       editor.value = drafts.get(selected).sql;
       render();
-    }
-
-    function markCorrect() {
-      const draft = drafts.get(selected);
-      draft.verifiedSql = draft.sql;
-      draft.editedAt = Date.now();
-      remember(draft);
-      return save();
     }
 
     function flushPending() {
@@ -179,6 +161,6 @@
     for (const draft of drafts.values()) remember(draft);
     render();
     flushPending();
-    return { select, stage, save, markCorrect };
+    return { select, stage, save };
   };
 })();

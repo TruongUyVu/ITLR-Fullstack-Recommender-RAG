@@ -1,41 +1,37 @@
 <section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-choices="<%= JSON.stringify(lab.choices) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
   <% const selected = lab.choices.find(choice => choice.id === drafts[0]?.example_index)
-    ?? lab.choices.find(choice => lab.authored && !choice.passed) ?? lab.choices[0];
-     const hasExample = lab.choices.some(choice => choice.starter); %>
-  <h3>Thực hành SQL</h3>
-  <% if (lab.authored) { %>
-    <p class="small sql-exercise-count" data-exercise-count aria-live="polite"><%= lab.choices.filter(choice => choice.passed).length %>/<%= lab.choices.length %> bài tập SQL đã đúng</p>
-  <% } %>
-  <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
-  <% if (lab.authored || lab.choices.length > 1) { %>
-    <label for="sql-example-<%= lessonId %>"><%= lab.authored ? "Chọn bài tập SQL" : "Chọn câu SQL" %></label>
+    ?? lab.choices.find(choice => !choice.passed) ?? lab.choices[0]; %>
+  <h3>Bài tập tự thực hành</h3>
+  <p class="small sql-exercise-count" data-exercise-count aria-live="polite"><%= lab.choices.filter(choice => choice.passed).length %>/<%= lab.choices.length %> bài tập SQL đã đúng</p>
+  <% if (lab.legacyCompletion) { %><p class="muted small" data-legacy-completion>Đã ghi nhận hoàn thành trước lần cập nhật.</p><% } %>
+  <p class="muted small">Tự gõ hoặc dán SQL. Mỗi lượt chạy dùng dữ liệu mẫu và đối chiếu kết quả tự động.</p>
+  <% if (lab.choices.length > 1) { %>
+    <label for="sql-example-<%= lessonId %>">Chọn bài tập SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
       <% for (const choice of lab.choices) { %>
         <option value="<%= choice.id %>" <%= selected.id === choice.id ? "selected" : "" %>><%= choice.label %><%= choice.passed ? " ✓" : "" %></option>
       <% } %>
     </select>
   <% } %>
-  <% if (lab.authored) { %><p class="sql-exercise-prompt" data-exercise-prompt><%= selected.prompt %></p><% } %>
+  <p class="sql-exercise-prompt" data-exercise-prompt><%= selected.prompt %></p>
   <details class="sql-lab-guidance">
     <summary>Hướng dẫn viết câu lệnh SQL</summary>
     <div class="sql-writing-body">
       <ol>
         <li>Đọc đề và xác định các cột hoặc dữ liệu cần có trong kết quả.</li>
         <li>Chọn bảng và cột liên quan. Xác định các bước nối bảng, lọc, nhóm hoặc cập nhật dựa trên yêu cầu.</li>
-        <li>Viết SQL bên dưới, bấm <strong>Chạy SQL</strong> để xem kết quả rồi chọn <strong>Kiểm tra đáp án</strong>.</li>
+        <li>Viết hoặc dán SQL bên dưới, rồi bấm <strong>Chạy SQL</strong> để xem kết quả và đối chiếu.</li>
       </ol>
       <p class="sql-writing-text" data-exercise-guidance<% if (!selected.guidance) { %> hidden<% } %>><%= selected.guidance ?? "" %></p>
       <a href="#sql-editor-<%= lessonId %>">Tới ô viết SQL</a>
     </div>
   </details>
   <label for="sql-editor-<%= lessonId %>">Viết câu lệnh SQL của bạn</label>
-  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Nhập câu SQL của bạn…"><%= drafts.find(draft => draft.example_index === selected.id)?.sql_text ?? selected.starter %></textarea>
+  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Gõ hoặc dán câu SQL của bạn…"><%= drafts.find(draft => draft.example_index === selected.id)?.sql_text ?? "" %></textarea>
   <div class="sql-lab-toolbar">
-    <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
-    <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
+    <button class="btn-primary" type="button" data-sql-action="run">Chạy SQL</button>
     <button class="btn-ghost" type="button" data-sql-hint aria-expanded="false" aria-controls="sql-hints-<%= lessonId %>" hidden>Gợi ý</button>
-    <% if (hasExample) { %><button class="btn-ghost" type="button" data-sql-action="answer"<% if (!selected.starter) { %> hidden<% } %>>Chạy đáp án</button><% } %>
-    <button class="btn-ghost" type="button" data-sql-action="reset"> <%= selected.starter ? "Khôi phục câu mẫu" : "Làm lại từ đầu" %></button>
+    <button class="btn-ghost" type="button" data-sql-action="reset">Xóa câu lệnh</button>
   </div>
   <div class="sql-lab-save-row">
     <p class="sql-lab-save-status small muted" role="status"><%= drafts.length ? "Đã lưu SQL cho bài này." : "SQL sẽ tự lưu khi bạn chỉnh sửa." %></p>
@@ -49,8 +45,20 @@
   </section>
   <div class="sql-lab-results">
     <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
-    <% if (hasExample) { %><section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section><% } %>
   </div>
+  <% if (lab.demos.length) { %>
+    <details class="sql-lab-guidance" data-sql-demos>
+      <summary>Ví dụ minh họa</summary>
+      <div class="sql-writing-body">
+        <% for (const [index, demo] of lab.demos.entries()) { %>
+          <div data-sql-demo data-demo-id="<%= demo.id %>" data-example="<%= JSON.stringify({ sql: demo.sql, setup: lab.demoSetup }) %>">
+            <button type="button" class="btn-ghost">Chạy ví dụ<%= lab.demos.length > 1 ? " " + (index + 1) : "" %></button>
+            <div aria-live="polite"></div>
+          </div>
+        <% } %>
+      </div>
+    </details>
+  <% } %>
   <details class="sql-lab-history">
     <summary>Lịch sử làm bài</summary>
     <div class="sql-history-body">
