@@ -23,7 +23,9 @@
             <tr>
               <td><%= account.name %></td>
               <td><%= account.email %></td>
-              <td><span class="badge <%= group.role === 'admin' ? 'badge-course' : 'badge-cat' %>"><%= group.role %></span></td>
+              <td><span class="badge <%= group.role === 'admin' ? 'badge-course' : 'badge-cat' %>"><%= group.role %></span>
+                <% if (account.must_change_password) { %><div class="muted small">Chờ đổi mật khẩu</div><% } %>
+              </td>
               <td><%= new Date(account.created_at).toLocaleDateString('vi-VN') %></td>
               <td class="row-actions">
                 <% if (account.id === user.id) { %>

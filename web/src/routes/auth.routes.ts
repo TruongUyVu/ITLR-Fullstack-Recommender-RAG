@@ -1,9 +1,10 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { query } from "../db/pool";
 import {
-  AuthUser,
+  passwordChangeUrl,
+  safeNext,
   signAccountToken,
   findTokenAccount,
   setAuthCookie,
@@ -29,13 +30,6 @@ const loginSchema = z.object({
   password: z.string().min(1, "Vui lòng nhập mật khẩu"),
 });
 
-function safeNext(raw: unknown): string {
-  const n = typeof raw === "string" ? raw : "";
-  if (!n.startsWith("/") || !URL.canParse(n, "http://local.invalid")) return "/dashboard";
-  const target = new URL(n, "http://local.invalid");
-  return target.origin === "http://local.invalid" ? target.pathname + target.search + target.hash : "/dashboard";
-}
-
 authRouter.get("/register", (req, res) => {
   if (req.user) return res.redirect("/dashboard");
   res.render("auth/register", { title: "Đăng ký", errors: [], values: {} });
@@ -53,8 +47,8 @@ authRouter.post("/register", authLimiter, async (req, res) => {
   const { name, email, password } = parsed.data;
   try {
     const hash = await bcrypt.hash(password, 10);
-    const rows = await query<AuthUser>(
-      "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'user') RETURNING id, email, name, role",
+    const rows = await query<{ id: number }>(
+      "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'user') RETURNING id",
       [name, email, hash],
     );
     const user = rows[0];
@@ -82,7 +76,6 @@ authRouter.get("/login", (req, res) => {
 
 authRouter.post("/login", authLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
-  const nextUrl = safeNext(req.body?.next);
   if (!parsed.success) {
     return res.status(400).render("auth/login", {
       title: "Đăng nhập",
@@ -98,7 +91,8 @@ authRouter.post("/login", authLimiter, async (req, res) => {
     name: string;
     role: "user" | "admin";
     password_hash: string;
-  }>("SELECT id, email, name, role, password_hash FROM users WHERE email = $1", [email]);
+    must_change_password: boolean;
+  }>("SELECT id, email, name, role, password_hash, must_change_password FROM users WHERE email = $1", [email]);
   const u = rows[0];
   if (!u || !(await bcrypt.compare(password, u.password_hash))) {
     return res.status(401).render("auth/login", {
@@ -109,7 +103,8 @@ authRouter.post("/login", authLimiter, async (req, res) => {
     });
   }
   setAuthCookie(res, signAccountToken(u.id, u.password_hash, "session"));
-  res.redirect(nextUrl);
+  const nextUrl = safeNext(req.body?.next, u.must_change_password && u.role === "admin" ? "/admin" : "/dashboard");
+  res.redirect(u.must_change_password ? passwordChangeUrl(nextUrl) : nextUrl);
 });
 
 authRouter.post("/logout", (req, res) => {
@@ -167,8 +162,9 @@ authRouter.post("/reset-password", authLimiter, async (req, res) => {
   if (!account) return view("", "Liên kết không hợp lệ hoặc đã hết hạn.");
   const input = resetPasswordSchema.safeParse(req.body);
   if (!input.success) return view(token, input.error.issues.map((issue) => issue.message).join(" · "));
+  if (await bcrypt.compare(input.data.password, account.password_hash)) return view(token, "Mật khẩu mới phải khác mật khẩu hiện tại.");
   const hash = await bcrypt.hash(input.data.password, 10);
-  const rows = await query("UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id",
+  const rows = await query("UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2 AND password_hash = $3 RETURNING id",
     [hash, account.id, account.password_hash]);
   if (!rows.length) return view("", "Liên kết đã được sử dụng.");
   closeUserStreams(account.id);
@@ -204,26 +200,52 @@ const changeSchema = z
     path: ["confirm"],
   });
 
+async function replaceOwnPassword(userId: number, input: z.infer<typeof changeSchema>) {
+  const [account] = await query<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = $1", [userId]);
+  if (!account || !(await bcrypt.compare(input.current, account.password_hash))) {
+    return { error: "Mật khẩu hiện tại không đúng." } as const;
+  }
+  if (await bcrypt.compare(input.password, account.password_hash)) {
+    return { error: "Mật khẩu mới phải khác mật khẩu hiện tại." } as const;
+  }
+  const hash = await bcrypt.hash(input.password, 10);
+  const changed = await query("UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2 AND password_hash = $3 RETURNING id",
+    [hash, userId, account.password_hash]);
+  if (!changed.length) return { error: "Mật khẩu đã thay đổi. Hãy đăng nhập lại." } as const;
+  closeUserStreams(userId);
+  return { hash } as const;
+}
+
+function requiredPasswordView(res: Response, next: string, error = "") {
+  return res.status(error ? 400 : 200).set("Cache-Control", "no-store").render("auth/change-required", {
+    title: "Đổi mật khẩu để tiếp tục", user: null, isAdmin: false, next, error,
+  });
+}
+
+authRouter.get("/change-password", requireAuth, (req, res) => {
+  if (!req.user!.mustChangePassword) return res.redirect("/account#doi-mat-khau");
+  return requiredPasswordView(res, safeNext(req.query.next, req.user!.role === "admin" ? "/admin" : "/dashboard"));
+});
+
+authRouter.post("/change-password", requireAuth, authLimiter, async (req, res) => {
+  if (!req.user!.mustChangePassword) return res.redirect(303, "/account#doi-mat-khau");
+  const next = safeNext(req.body?.next, req.user!.role === "admin" ? "/admin" : "/dashboard");
+  const parsed = changeSchema.safeParse(req.body);
+  if (!parsed.success) return requiredPasswordView(res, next, parsed.error.issues.map(i => i.message).join(" · "));
+  const result = await replaceOwnPassword(req.user!.id, parsed.data);
+  if ("error" in result) return requiredPasswordView(res, next, result.error);
+  setAuthCookie(res, signAccountToken(req.user!.id, result.hash, "session"));
+  return res.redirect(303, next);
+});
+
 authRouter.post("/account/password", requireAuth, async (req, res) => {
   const av = await hasAvatar(req.user!.id);
   const view = (extra: object) =>
     res.render("account", { title: "Tài khoản", error: "", ok: false, hasAvatar: av, ...extra });
   const parsed = changeSchema.safeParse(req.body);
-  if (!parsed.success)
-    return view({ error: parsed.error.issues.map((i) => i.message).join(" · ") });
-
-  const rows = await query<{ password_hash: string }>(
-    "SELECT password_hash FROM users WHERE id = $1",
-    [req.user!.id],
-  );
-  if (!rows.length || !(await bcrypt.compare(parsed.data.current, rows[0].password_hash))) {
-    return view({ error: "Mật khẩu hiện tại không đúng." });
-  }
-  const hash = await bcrypt.hash(parsed.data.password, 10);
-  const changed = await query("UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id",
-    [hash, req.user!.id, rows[0].password_hash]);
-  if (!changed.length) return view({ error: "Mật khẩu đã thay đổi. Hãy đăng nhập lại." });
-  closeUserStreams(req.user!.id);
-  setAuthCookie(res, signAccountToken(req.user!.id, hash, "session"));
-  view({ ok: true });
+  if (!parsed.success) return view({ error: parsed.error.issues.map(i => i.message).join(" · ") });
+  const result = await replaceOwnPassword(req.user!.id, parsed.data);
+  if ("error" in result) return view({ error: result.error });
+  setAuthCookie(res, signAccountToken(req.user!.id, result.hash, "session"));
+  return view({ ok: true });
 });

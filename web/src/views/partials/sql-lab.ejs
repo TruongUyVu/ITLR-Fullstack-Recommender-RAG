@@ -16,7 +16,19 @@
     </select>
   <% } %>
   <% if (lab.authored) { %><p class="sql-exercise-prompt" data-exercise-prompt><%= selected.prompt %></p><% } %>
-  <label for="sql-editor-<%= lessonId %>">Câu lệnh SQL</label>
+  <details class="sql-lab-guidance">
+    <summary>Hướng dẫn viết câu lệnh SQL</summary>
+    <div class="sql-writing-body">
+      <ol>
+        <li>Đọc đề và xác định các cột hoặc dữ liệu cần có trong kết quả.</li>
+        <li>Chọn bảng và cột liên quan. Xác định các bước nối bảng, lọc, nhóm hoặc cập nhật dựa trên yêu cầu.</li>
+        <li>Viết SQL bên dưới, bấm <strong>Chạy SQL</strong> để xem kết quả rồi chọn <strong>Kiểm tra đáp án</strong>.</li>
+      </ol>
+      <p class="sql-writing-text" data-exercise-guidance<% if (!selected.guidance) { %> hidden<% } %>><%= selected.guidance ?? "" %></p>
+      <a href="#sql-editor-<%= lessonId %>">Tới ô viết SQL</a>
+    </div>
+  </details>
+  <label for="sql-editor-<%= lessonId %>">Viết câu lệnh SQL của bạn</label>
   <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Nhập câu SQL của bạn…"><%= drafts.find(draft => draft.example_index === selected.id)?.sql_text ?? selected.starter %></textarea>
   <div class="sql-lab-toolbar">
     <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>

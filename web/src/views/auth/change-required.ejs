@@ -1,0 +1,24 @@
+<%- include('../partials/header', { hideAuthLinks: true }) %>
+
+<div class="auth-split">
+  <div class="auth-box">
+    <h1>Đổi mật khẩu để tiếp tục</h1>
+    <p class="muted">Bạn đang dùng mật khẩu do quản trị viên cấp. Hãy đặt mật khẩu mới trước khi vào hệ thống.</p>
+    <% if (error) { %><div class="alert" role="alert"><%= error %></div><% } %>
+    <form action="/change-password" method="post">
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="next" value="<%= next %>">
+      <label>Mật khẩu được cấp<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>Mật khẩu mới<input type="password" name="password" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+      <label>Xác nhận mật khẩu mới<input type="password" name="confirm" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+      <p class="muted small">Dùng ít nhất 8 ký tự, có chữ hoa, chữ thường và ký tự đặc biệt.</p>
+      <button class="btn-primary block" type="submit">Lưu mật khẩu mới</button>
+    </form>
+    <form action="/logout" method="post">
+      <%- include('../partials/csrf') %>
+      <button class="btn-ghost block" type="submit">Đăng xuất</button>
+    </form>
+  </div>
+</div>
+
+<%- include('../partials/footer') %>

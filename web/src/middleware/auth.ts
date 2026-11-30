@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string;
   name: string;
   role: "user" | "admin";
+  mustChangePassword: boolean;
 }
 
 declare global {
@@ -43,7 +44,7 @@ export async function findTokenAccount(token: unknown, purpose: TokenPurpose) {
   }
   if (typeof claims === "string" || claims.purpose !== purpose || !Number.isInteger(claims.id)) return undefined;
   const [account] = await query<AuthUser & { password_hash: string }>(
-    "SELECT id, email, name, role, password_hash FROM users WHERE id = $1", [claims.id],
+    'SELECT id, email, name, role, password_hash, must_change_password AS "mustChangePassword" FROM users WHERE id = $1', [claims.id],
   );
   return account && claims.version === accountVersion(account.password_hash, purpose) ? account : undefined;
 }
@@ -64,13 +65,46 @@ export function clearAuthCookie(res: Response): void {
 export async function loadUser(req: Request, res: Response, next: NextFunction): Promise<void> {
   const account = await findTokenAccount(req.cookies?.[COOKIE], "session");
   if (account) {
-    const { id, email, name, role } = account;
-    req.user = { id, email, name, role };
+    const { id, email, name, role, mustChangePassword } = account;
+    req.user = { id, email, name, role, mustChangePassword };
   }
   res.locals.user = req.user || null;
   res.locals.path = req.path;
   res.locals.isAdmin = req.user?.role === "admin";
   next();
+}
+
+const passwordChangePath = "/change-password";
+const startPaths = new Set(["/login", "/register", "/logout", "/forgot", "/reset-password", passwordChangePath, "/admin/login", "/admin/logout"]);
+const normalPath = (path: string) => path.toLowerCase().replace(/\/+$/, "") || "/";
+
+export function safeNext(raw: unknown, fallback = "/dashboard"): string {
+  const base = "http://local.invalid";
+  if (typeof raw !== "string" || !raw.startsWith("/") || !URL.canParse(raw, base)) return fallback;
+  const target = new URL(raw, base);
+  if (target.origin !== base || target.pathname.startsWith("//") || startPaths.has(normalPath(target.pathname))) return fallback;
+  return target.pathname + target.search + target.hash;
+}
+
+export function passwordChangeUrl(next: string): string {
+  return passwordChangePath + "?next=" + encodeURIComponent(next);
+}
+
+export function enforcePasswordChange(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user?.mustChangePassword) return next();
+  const path = normalPath(req.path);
+  const navigation = req.method === "GET" || req.method === "HEAD";
+  if ((path === passwordChangePath && (navigation || req.method === "POST")) ||
+      (path === "/logout" && req.method === "POST")) return next();
+
+  res.set("Cache-Control", "no-store");
+  if (path === "/api" || path.startsWith("/api/")) {
+    res.status(403).json({ error: "Bạn cần đổi mật khẩu trước khi tiếp tục.", code: "PASSWORD_CHANGE_REQUIRED",
+      redirect: passwordChangePath });
+    return;
+  }
+  const fallback = req.user.role === "admin" ? "/admin" : "/dashboard";
+  res.redirect(navigation ? 302 : 303, passwordChangeUrl(safeNext(navigation ? req.originalUrl : undefined, fallback)));
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {

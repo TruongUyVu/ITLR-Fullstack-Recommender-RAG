@@ -28,10 +28,12 @@
 <% } else { %>
   <nav class="nav" aria-label="Điều hướng chính">
     <a class="brand" href="/" aria-label="IT Learning"><span class="learning-brandmark" aria-hidden="true">&lt;/&gt;</span> IT Learning</a>
-    <div class="nav-links">
-      <a href="/login">Đăng nhập</a>
-      <a href="/register" class="btn-primary-sm">Đăng ký</a>
-    </div>
+    <% if (typeof hideAuthLinks === "undefined" || !hideAuthLinks) { %>
+      <div class="nav-links">
+        <a href="/login">Đăng nhập</a>
+        <a href="/register" class="btn-primary-sm">Đăng ký</a>
+      </div>
+    <% } %>
   </nav>
 <% } %>
 <main class="container" id="main-content" tabindex="-1">

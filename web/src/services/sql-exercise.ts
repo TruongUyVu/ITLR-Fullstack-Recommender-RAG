@@ -28,6 +28,7 @@ export interface SqlExerciseDraft {
   id: number | null;
   title: string;
   prompt: string;
+  guidance?: string;
   setup: string;
   answer: string;
   hints: string;
@@ -37,6 +38,7 @@ export interface PublicSqlExercise {
   id: number;
   title: string;
   prompt: string;
+  guidance?: string;
   setup: string;
   hints: string[];
   version: string;
@@ -49,8 +51,8 @@ export interface PublishedSqlExercise extends PublicSqlExercise {
 }
 
 export function editableSqlExercises(exercises: PublishedSqlExercise[] | null): SqlExerciseDraft[] {
-  return (exercises ?? []).map(({ id, title, prompt, setup, answer, hints }) =>
-    ({ id, title, prompt, setup, answer, hints: hints.join("\n") }),
+  return (exercises ?? []).map(({ id, title, prompt, guidance = "", setup, answer, hints }) =>
+    ({ id, title, prompt, guidance, setup, answer, hints: hints.join("\n") }),
   );
 }
 
@@ -59,7 +61,8 @@ export const splitSqlExerciseHints = (text: string) => text.split(/\r?\n/).map((
 type PendingExercise = Omit<PublishedSqlExercise, "id"> & { id: number | null };
 const draftInput = z.object({
   id: z.number().int().min(0).max(2147483647).nullable(),
-  title: z.string(), prompt: z.string(), setup: z.string(), answer: z.string(), hints: z.string(),
+  title: z.string(), prompt: z.string(), guidance: z.string().default(""),
+  setup: z.string(), answer: z.string(), hints: z.string(),
   reference: z.unknown().optional(),
 });
 
@@ -68,7 +71,8 @@ function prepareSqlExercise(
 ): { exercise?: PendingExercise; error?: string } {
   const fields = [
     [draft.title, "Tên bài tập SQL", 150],
-    [draft.prompt, "Đề bài SQL", 4000], [draft.setup, "Dữ liệu mẫu SQL", 16000],
+    [draft.prompt, "Đề bài SQL", 4000], [draft.guidance ?? "", "Hướng dẫn viết câu lệnh SQL", 1600],
+    [draft.setup, "Dữ liệu mẫu SQL", 16000],
     [draft.answer, "Câu SQL đáp án", 8000], [draft.hints, "Gợi ý SQL", 1600],
   ] as const;
   const invalid = fields.find(([value, , max]) => value.length > max || value.includes("\u0000"));

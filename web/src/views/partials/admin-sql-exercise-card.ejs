@@ -6,6 +6,9 @@
   <label class="admin-field-wide">Đề bài SQL
     <textarea data-sql-key="prompt" rows="3" maxlength="4000"><%= exercise?.prompt ?? '' %></textarea>
   </label>
+  <label class="admin-field-wide">Hướng dẫn viết câu lệnh SQL <span class="muted small">(tùy chọn)</span>
+    <textarea data-sql-key="guidance" rows="3" maxlength="1600" placeholder="Gợi cách phân tích đề, chọn bảng hoặc cú pháp để bắt đầu."><%= exercise?.guidance ?? '' %></textarea>
+  </label>
   <label>Dữ liệu mẫu SQL <span class="muted small">(tùy chọn)</span>
     <textarea class="admin-sql-code" data-sql-key="setup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO …;"><%= exercise?.setup ?? '' %></textarea>
   </label>

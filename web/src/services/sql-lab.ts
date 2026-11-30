@@ -73,6 +73,17 @@ export function getSeededSqlLab(key: string | null | undefined) {
   return seededLabs.get(key) ?? null;
 }
 
+const seededWritingGuidance = new Map([
+  ["Thiết kế bảng và nạp dữ liệu", "Kiểm tra tên bảng, kiểu dữ liệu và khóa chính trước khi thêm bản ghi. Có thể chạy từng câu ngắn để kiểm tra dữ liệu sau mỗi bước."],
+  ["Lọc dữ liệu và kết hợp bảng", "Xác định bảng chứa dữ liệu cần lấy, rồi tìm cột liên kết giữa các bảng. Thử kiểm tra kết quả trước khi thêm điều kiện lọc."],
+  ["Thống kê tiến độ theo khóa", "Xác định mỗi dòng kết quả phải đại diện cho đối tượng nào. Sau đó quyết định cách nhóm các bản ghi và tính giá trị thống kê."],
+  ["Bài tổng kết — cập nhật và kiểm tra giao dịch", "Kiểm tra các bản ghi mục tiêu trước khi cập nhật. Trong giao dịch, kiểm tra lại kết quả và cân nhắc khi nào cần hoàn tác."],
+]);
+
+export function getSeededSqlWritingGuidance(key: string | null): string {
+  return key ? seededWritingGuidance.get(key) || "" : "";
+}
+
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
   const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; authored_ids: number[] }>(
     `SELECT l.course_id, l.sql_fixture_key, ARRAY(

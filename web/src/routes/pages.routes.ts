@@ -5,7 +5,7 @@ import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
 import { LessonRow } from "../db/types";
-import { getSeededSqlLab, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
+import { getSeededSqlLab, getSeededSqlWritingGuidance, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import type { PublicSqlExercise } from "../services/sql-exercise";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
 import { COURSE_LEVELS, courseResourceLink, visibleCourseRecommendations } from "../services/course-catalog";
@@ -174,7 +174,8 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
             (SELECT jsonb_agg(jsonb_build_object(
               'id', e.item->'id', 'title', e.item->'title', 'prompt', e.item->'prompt', 'setup', e.item->'setup',
-              'hints', e.item->'hints', 'version', e.item->'version', 'passed', s.user_id IS NOT NULL
+              'hints', e.item->'hints', 'guidance', coalesce(e.item->>'guidance', ''),
+              'version', e.item->'version', 'passed', s.user_id IS NOT NULL
             ) ORDER BY e.position)
              FROM jsonb_array_elements(l.sql_exercise) WITH ORDINALITY AS e(item, position)
              LEFT JOIN lesson_sql_completions s ON s.lesson_id = l.id AND s.user_id = $2
@@ -194,6 +195,7 @@ pagesRouter.get("/courses/:id", async (req, res) => {
     const lab = getSeededSqlLab(sql_fixture_key);
     return lab ? { authored: false, choices: lab.starters.map((starter, index) => ({
       id: index, starter, setup: lab.setup, prompt: "", hints: [], version: "", passed: false,
+      guidance: getSeededSqlWritingGuidance(sql_fixture_key),
       label: index === 0 && starter ? "Ví dụ trong bài" :
         lab.starters.length <= 2 ? "Bài tập" : "Bài tập " + index,
     })) } : null;

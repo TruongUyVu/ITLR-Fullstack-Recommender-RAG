@@ -101,6 +101,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
     const picker = lab.querySelector(".sql-lab-example");
     const drafts = window.createSqlLabDrafts(lab, choices, editor, picker);
     const exercisePrompt = lab.querySelector("[data-exercise-prompt]");
+    const exerciseGuidance = lab.querySelector("[data-exercise-guidance]");
     const exerciseCount = lab.querySelector("[data-exercise-count]");
     const status = lab.querySelector(".sql-lab-status");
     const feedback = lab.querySelector(".sql-lab-feedback");
@@ -214,11 +215,17 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
         status.textContent = "";
       }
     }
+    function updateExerciseText() {
+      const choice = currentChoice();
+      if (exercisePrompt) exercisePrompt.textContent = choice.prompt;
+      exerciseGuidance.textContent = choice.guidance ?? "";
+      exerciseGuidance.hidden = !choice.guidance;
+    }
     function resetResults() {
       clearCheck();
       resetHints();
       if (answerButton) answerButton.hidden = !workedExample();
-      if (exercisePrompt) exercisePrompt.textContent = currentChoice().prompt;
+      updateExerciseText();
       resetButton.textContent = workedExample() ? "Khôi phục câu mẫu" : "Làm lại từ đầu";
       output.run.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
       status.textContent = "";
@@ -227,7 +234,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       drafts.select(Number(picker.value));
       resetResults();
     });
-    if (exercisePrompt) exercisePrompt.textContent = currentChoice().prompt;
+    updateExerciseText();
 
     async function run(action) {
       if (running || (action === "answer" && !workedExample())) return;

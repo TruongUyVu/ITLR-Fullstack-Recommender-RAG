@@ -135,6 +135,7 @@ export interface AdminUserRow {
   name: string;
   email: string;
   role: Role;
+  must_change_password: boolean;
   created_at: Date;
 }
 export interface AdminPostRow {

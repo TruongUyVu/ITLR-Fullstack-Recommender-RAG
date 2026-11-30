@@ -286,7 +286,7 @@ công khai, không cần xin ai.
 
 ### Tài khoản và quản trị
 
-Tài khoản đăng ký mới có vai trò **user** và dùng các chức năng học tập cá nhân. Tài khoản **admin** đăng nhập bằng email và mật khẩu vào mục **Quản trị → Tài khoản** để quản lý hai vai trò, khóa học và bài tập. Thay đổi vai trò giữ nguyên tiến độ và lịch sử học tập. Bấm **Tạo tài khoản** để nhập email, mật khẩu ban đầu, vai trò và tên hiển thị tùy chọn. Dùng **Đổi mật khẩu** ở từng dòng để đặt mật khẩu mới và kết thúc các phiên cũ. **Đổi mật khẩu của tôi** yêu cầu mật khẩu hiện tại.
+Tài khoản đăng ký mới có vai trò **user** và dùng các chức năng học tập cá nhân. Tài khoản **admin** đăng nhập bằng email và mật khẩu vào mục **Quản trị → Tài khoản** để quản lý hai vai trò, khóa học và bài tập. Thay đổi vai trò giữ nguyên tiến độ và lịch sử học tập. Bấm **Tạo tài khoản** để nhập email, mật khẩu ban đầu, vai trò và tên hiển thị tùy chọn. Dùng **Đổi mật khẩu** ở từng dòng để cấp mật khẩu tạm thời mới và kết thúc các phiên cũ. Tài khoản do admin tạo hoặc đặt lại mật khẩu phải đổi mật khẩu được cấp trước khi vào học, gọi API hoặc quản trị. **Đổi mật khẩu của tôi** yêu cầu mật khẩu hiện tại.
 
 Khi cần cấp quyền admin đầu tiên, đăng ký tài khoản rồi chạy một trong hai lệnh sau trên máy chủ quản trị.
 
@@ -308,6 +308,8 @@ Trong trang quản lý khóa học, chọn **Sửa thông tin khóa học** ho�
 Khi thêm hoặc sửa bài học, bấm **Thêm bài tập SQL** cho mỗi bài tập cần tạo, tối đa 12 bài tập trong một bài học. Nhập đề, dữ liệu mẫu, câu SQL đáp án và tối đa ba gợi ý cho từng bài tập. Dùng **Chạy thử đáp án** để xem bảng kết quả trước khi xuất bản. Sinh viên chọn từng bài tập, chạy câu SQL của mình và mở gợi ý từng bước khi kết quả chưa đúng. Bài học tự đánh dấu hoàn thành khi tất cả bài tập đang xuất bản đều đã được làm đúng.
 
 Trong thông tin khóa học, mục **Liên kết đến khóa học gốc** nhận link YouTube hoặc website dùng HTTP hoặc HTTPS. Sinh viên có thể mở liên kết từ trang khóa học.
+
+Mỗi bài tập có mục **Hướng dẫn viết câu lệnh SQL** phía trên ô nhập. Các bài đã xuất bản có hướng dẫn mặc định. Khi tạo hoặc sửa bài tập SQL, quản trị viên có thể nhập hướng dẫn riêng và xem trước khi xuất bản.
 
 ### Khóa mẫu PostgreSQL
 

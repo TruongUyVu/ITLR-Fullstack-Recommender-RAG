@@ -3,7 +3,7 @@ import "express-async-errors";
 import express, { NextFunction, Request, Response } from "express";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env";
-import { loadUser } from "./middleware/auth";
+import { enforcePasswordChange, loadUser } from "./middleware/auth";
 import { securityHeaders, csrfProtection, globalLimiter } from "./middleware/security";
 import { authRouter } from "./routes/auth.routes";
 import { pagesRouter } from "./routes/pages.routes";
@@ -40,6 +40,7 @@ app.use(cookieParser());
 app.use(globalLimiter);
 
 app.use(loadUser);
+app.use(enforcePasswordChange);
 
 app.use(csrfProtection);
 

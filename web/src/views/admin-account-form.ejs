@@ -13,9 +13,10 @@
     <div class="admin-field-wide">
       <strong><%= account.name %></strong>
       <p class="muted"><%= account.email %> · <%= account.role %></p>
-      <p>Các phiên đăng nhập đang mở của tài khoản này sẽ hết hiệu lực sau khi lưu.</p>
+      <p>Các phiên đăng nhập đang mở sẽ hết hiệu lực. Người dùng cần đổi mật khẩu được cấp trong lần đăng nhập tiếp theo.</p>
     </div>
   <% } else { %>
+    <p class="admin-field-wide muted">Người dùng cần đổi mật khẩu ban đầu trước khi vào hệ thống.</p>
     <label>Email
       <input type="email" name="email" maxlength="254" value="<%= values.email %>" autocomplete="off" required>
     </label>

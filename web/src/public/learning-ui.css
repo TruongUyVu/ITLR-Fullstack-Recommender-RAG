@@ -831,12 +831,19 @@ body.admin-shell::before {
 .sql-lab-hints li + li { margin-top: 6px; }
 .sql-written-answer { margin: 0 12px 13px; }
 
+.sql-lab-guidance,
 .sql-lab-history {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--surface);
 }
+.sql-lab-guidance summary,
 .sql-lab-history summary { padding: 9px 11px; cursor: pointer; font-weight: 650; }
+.sql-writing-body { display: grid; gap: 10px; padding: 0 11px 11px; font-size: .875rem; }
+.sql-writing-body ol { margin: 0; padding-left: 1.4em; }
+.sql-writing-body li + li { margin-top: 4px; }
+.sql-writing-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-lab-guidance > .sql-writing-text { padding: 0 11px 11px; }
 .sql-history-body { padding: 0 10px 10px; }
 .sql-history-body > [hidden], .sql-lab-results > [hidden] { display: none; }
 .sql-history-entries > details { border-top: 1px solid var(--line); }

@@ -186,12 +186,12 @@ const accountRole = z.enum(["admin", "user"]);
 const accountNotices = new Map([
   ["role", "Đã cập nhật vai trò tài khoản."],
   ["deleted", "Đã xóa tài khoản."],
-  ["created", "Đã tạo tài khoản. Tài khoản mới có thể đăng nhập ngay."],
-  ["password", "Đã đổi mật khẩu. Các phiên cũ của tài khoản đã hết hiệu lực."],
+  ["created", "Đã tạo tài khoản. Người dùng cần đổi mật khẩu ở lần đăng nhập đầu tiên."],
+  ["password", "Đã đặt lại mật khẩu. Người dùng cần đổi mật khẩu khi đăng nhập lại."],
 ]);
 
 adminRouter.get("/users", async (req, res) => {
-  const users = await query<AdminUserRow>("SELECT id, name, email, role, created_at FROM users ORDER BY id");
+  const users = await query<AdminUserRow>("SELECT id, name, email, role, must_change_password, created_at FROM users ORDER BY id");
   const notice = typeof req.query.notice === "string" ? accountNotices.get(req.query.notice) || "" : "";
   res.set("Cache-Control", "no-store").render("admin-users", { title: "Quản trị tài khoản", users, notice });
 });
@@ -254,7 +254,7 @@ adminRouter.post("/users", async (req, res) => {
   const hash = await bcrypt.hash(password, 10);
   try {
     const outcome = await writeAccount(req.user!.id, (client) => client.query(
-      "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)", [name, email, hash, role],
+      "INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES ($1, $2, $3, $4, true)", [name, email, hash, role],
     ));
     if (!outcome.authorized) return accountError(res, 403, "Tài khoản không còn quyền quản trị.");
   } catch (error) {
@@ -295,7 +295,7 @@ adminRouter.post("/user/:id/password", async (req, res) => {
 
   const hash = await bcrypt.hash(parsed.data.password, 10);
   const outcome = await writeAccount(req.user!.id, (client) => client.query(
-    "UPDATE users SET password_hash = $1 WHERE id = $2", [hash, id.data],
+    "UPDATE users SET password_hash = $1, must_change_password = true WHERE id = $2", [hash, id.data],
   ));
   if (!outcome.authorized) return accountError(res, 403, "Tài khoản không còn quyền quản trị.");
   if (!outcome.result.rowCount) return accountError(res, 404, "Không tìm thấy tài khoản.");
@@ -718,8 +718,8 @@ function renderContentPreview(
       id: lesson.id, title: values.title || "Bài học chưa đặt tên", html: renderMd(reading),
       youtubeId: parseYouTubeId(values.url), state: lesson.publication_state, approved: lesson.approved,
       hasDraft: Boolean(lesson.draft_content),
-      sqlExercises: (values.sqlExercises ?? []).map(({ title, prompt, hints }, i) => ({
-        title: title || "Bài tập " + (i + 1), prompt, hints: splitSqlExerciseHints(hints),
+      sqlExercises: (values.sqlExercises ?? []).map(({ title, prompt, guidance, hints }, i) => ({
+        title: title || "Bài tập " + (i + 1), prompt, guidance, hints: splitSqlExerciseHints(hints),
       })),
     };
   });
