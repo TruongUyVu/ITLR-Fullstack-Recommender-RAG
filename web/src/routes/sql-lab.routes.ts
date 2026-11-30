@@ -4,7 +4,7 @@ import { pool, query } from "../db/pool";
 import { requireAuth } from "../middleware/auth";
 import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
-import { getSqlLessonActivity } from "../services/lesson-progress";
+import { getSqlLessonActivity, setLessonCompletion, withCourseProgress } from "../services/lesson-progress";
 import { compareSqlExercise, sqlComparisonData, type SqlComparisonData } from "../services/sql-exercise";
 
 export const sqlLabRouter = Router();
@@ -67,7 +67,7 @@ sqlLabRouter.put("/lessons/:id/sql-attempts/:attempt", requireAuth, async (req, 
 
   const { exampleIndex: choice, sql, action, outcome, feedback, hints } = input.data;
   const lesson = await findLessonSqlLab(pool, id.data);
-  if (lesson?.starters[choice] === undefined) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
+  if (!lesson?.exampleIds.includes(choice)) return res.status(404).json({ error: "Không tìm thấy bài thực hành SQL này." });
 
   const userId = req.user!.id;
   const [{ createdAt }] = await query<{ createdAt: Date }>(
@@ -96,23 +96,54 @@ sqlLabRouter.get("/lessons/:id/sql-reference", requireAuth, async (req, res) => 
   res.set("Cache-Control", "private, no-store").type("json").send(await reference);
 });
 
-const sqlCheckInput = z.object({ version: z.string().uuid(), results: sqlComparisonData });
+const sqlCheckInput = z.object({
+  exerciseId: z.number().int().min(0).max(2147483647).default(0),
+  version: z.string().uuid(),
+  results: sqlComparisonData,
+});
 
 sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const id = lessonId.safeParse(req.params.id);
   const input = sqlCheckInput.safeParse(req.body);
   if (!id.success || !input.success) return res.status(400).json({ error: "Kết quả đối chiếu không hợp lệ." });
 
-  const [exercise] = await query<{ version: string; reference: SqlComparisonData }>(
-    `SELECT l.sql_exercise->>'version' AS version, l.sql_exercise->'reference' AS reference
-       FROM lessons l JOIN courses c ON c.item_id = l.course_id
-      WHERE l.id = $1 AND l.approved AND l.sql_exercise IS NOT NULL
-        AND l.publication_state = 'published' AND c.publication_state = 'published'`,
-    [id.data],
-  );
-  if (!exercise) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
-  if (exercise.version !== input.data.version) {
+  const target = await findLessonSqlLab(pool, id.data);
+  if (!target?.authored) return res.status(404).json({ error: "Không tìm thấy bài tập SQL này." });
+  const lesson = id.data;
+  const userId = req.user!.id;
+  const { courseId } = target;
+  const { exerciseId, version, results } = input.data;
+  const outcome = await withCourseProgress(userId, courseId, async (client) => {
+    const { rows: [exercise] } = await client.query<{ version: string; reference: SqlComparisonData }>(
+      `SELECT e.item->>'version' AS version, e.item->'reference' AS reference
+         FROM lessons l JOIN courses c ON c.item_id = l.course_id
+         CROSS JOIN LATERAL jsonb_array_elements(l.sql_exercise) AS e(item)
+        WHERE l.id = $1 AND (e.item->>'id')::int = $2 AND l.approved
+          AND l.publication_state = 'published' AND c.publication_state = 'published'
+        FOR SHARE OF l, c`, [lesson, exerciseId],
+    );
+    if (exercise?.version !== version) return null;
+    const comparison = await compareSqlExercise(exercise.reference, results);
+    if (comparison.state !== "correct") return comparison;
+
+    await client.query(
+      `INSERT INTO lesson_sql_completions (user_id, lesson_id, example_index, exercise_version)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, lesson_id, example_index)
+       DO UPDATE SET exercise_version = EXCLUDED.exercise_version`, [userId, lesson, exerciseId, version],
+    );
+    const { rows: marks } = await client.query<{ id: number; passed: boolean }>(
+      `SELECT (e.item->>'id')::int AS id, s.user_id IS NOT NULL AS passed
+         FROM lessons l CROSS JOIN LATERAL jsonb_array_elements(l.sql_exercise) AS e(item)
+         LEFT JOIN lesson_sql_completions s ON s.lesson_id = l.id AND s.user_id = $2
+          AND s.example_index = (e.item->>'id')::int AND s.exercise_version = (e.item->>'version')::uuid
+        WHERE l.id = $1`, [lesson, userId],
+    );
+    const passed = marks.filter((mark) => mark.passed).map((mark) => mark.id);
+    const progress = await setLessonCompletion(client, userId, courseId, lesson, passed.length === marks.length);
+    return { ...comparison, passed, progress };
+  });
+  if (!outcome) {
     return res.status(409).json({ error: "Bài tập đã được cập nhật. Tải lại trang để kiểm tra với dữ liệu mới." });
   }
-  res.set("Cache-Control", "private, no-store").json(await compareSqlExercise(exercise.reference, input.data.results));
+  res.set("Cache-Control", "private, no-store").json(outcome);
 });

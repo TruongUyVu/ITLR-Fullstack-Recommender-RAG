@@ -48,7 +48,7 @@ export function createSqlHistory(lab, choiceLabels, replay) {
       card.dataset.attempt = attempt.id;
       card.open = open.has(attempt.id);
       const when = dateFormat.format(new Date(attempt.createdAt));
-      const label = choiceLabels[attempt.exampleIndex] || "Câu SQL";
+      const label = choiceLabels.get(attempt.exampleIndex) || "Bài tập đã gỡ";
       const action = attempt.action === "check" ? "Kiểm tra" : "Chạy SQL";
       card.append(element("summary", when + " · " + label + " · " + action + " · " + outcomeLabels[attempt.outcome]));
       const body = element("div");
@@ -65,8 +65,10 @@ export function createSqlHistory(lab, choiceLabels, replay) {
       const runAgain = element("button", "Nạp lại SQL");
       runAgain.type = "button";
       runAgain.className = "btn-ghost xs";
-      runAgain.addEventListener("click", () => replay(attempt));
-      body.append(runAgain);
+      if (choiceLabels.has(attempt.exampleIndex)) {
+        runAgain.addEventListener("click", () => replay(attempt));
+        body.append(runAgain);
+      }
       card.append(body);
       return card;
     }));

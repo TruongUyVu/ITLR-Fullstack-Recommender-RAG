@@ -13,8 +13,8 @@
       <%- include('partials/admin-publication-status', {
         state: course.publication_state, approved: true, hasDraft: Boolean(course.draft_content),
       }) %>
-      <% if (course.link && /^https?:\/\//i.test(course.link)) { %>
-        <a class="btn-ghost xs" href="<%= course.link %>" target="_blank" rel="noopener">Mở tài nguyên</a>
+      <% if (resourceLink) { %>
+        <a class="btn-ghost xs" href="<%= resourceLink.url %>" target="_blank" rel="noopener"><%= resourceLink.label %></a>
       <% } %>
       <a class="btn-ghost xs" href="<%= base %>/edit">Sửa thông tin khóa học</a>
     </div>
@@ -41,16 +41,16 @@
         <% if (lesson.youtubeId) { %>
           <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= lesson.youtubeId %>" title="<%= lesson.title %>" allowfullscreen loading="lazy"></iframe></div>
         <% } %>
-        <% if (lesson.sqlPrompt || lesson.sqlHints.length) { %>
+        <% for (const exercise of lesson.sqlExercises) { %>
           <section class="lesson-reading lesson-reading-body">
-            <h3>Bài tập SQL</h3>
-            <% if (lesson.sqlPrompt) { %><p class="sql-exercise-prompt"><%= lesson.sqlPrompt %></p><% } %>
-            <% if (lesson.sqlHints.length) { %>
-              <details><summary>Gợi ý</summary><ol><% for (const hint of lesson.sqlHints) { %><li><%= hint %></li><% } %></ol></details>
+            <h3><%= exercise.title %></h3>
+            <% if (exercise.prompt) { %><p class="sql-exercise-prompt"><%= exercise.prompt %></p><% } %>
+            <% if (exercise.hints.length) { %>
+              <details><summary>Gợi ý</summary><ol><% for (const hint of exercise.hints) { %><li><%= hint %></li><% } %></ol></details>
             <% } %>
           </section>
         <% } %>
-        <% if (!lesson.html && !lesson.youtubeId && !lesson.sqlPrompt && !lesson.sqlHints.length) { %><p class="muted small">Bản nháp chưa có nội dung học.</p><% } %>
+        <% if (!lesson.html && !lesson.youtubeId && !lesson.sqlExercises.length) { %><p class="muted small">Bản nháp chưa có nội dung học.</p><% } %>
       </article>
     <% } %>
   </div>

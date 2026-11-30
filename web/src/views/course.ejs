@@ -2,7 +2,7 @@
 
 <%# Auto-duyệt đóng góp gắn theo TÀI KHOẢN (role='admin'), không theo cookie admin-passcode. %>
 <% var isContentAdmin = !!(user && user.role === 'admin'); %>
-<% const byLesson = course.item_id < -1 && hasLessonStats; %>
+<% const byLesson = hasAuthoredSql || course.item_id < -1 && hasLessonStats; %>
 
 <a class="back" href="/search">Khám phá</a>
 
@@ -11,8 +11,8 @@
 
   <div class="course-actions">
     <% if (hasLessonStats && user) { %><a class="btn-primary" href="#tien-do">Xem tiến độ khóa học</a><% } %>
-    <% if (course.link) { %>
-      <a class="btn-primary" href="<%= course.link %>" target="_blank" rel="noopener">Mở tài nguyên này →</a>
+    <% if (resourceLink) { %>
+      <a class="btn-primary" href="<%= resourceLink.url %>" target="_blank" rel="noopener"><%= resourceLink.label %> ↗</a>
     <% } %>
     <a class="btn-ghost" target="_blank" rel="noopener"
        href="https://www.google.com/search?q=<%= encodeURIComponent(course.title + ' ' + course.category) %>">🔎 Tìm thêm trên Google</a>
@@ -74,7 +74,11 @@
           <% if (l.youtube_id) { %>
             <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= l.youtube_id %>" title="<%= l.title %>" allowfullscreen loading="lazy"></iframe></div>
           <% } %>
-          <button class="lesson-done btn-ghost" type="button" data-lesson="<%= l.id %>" data-done="<%= l.done %>"><%= l.done ? '✓ Đã hoàn thành' : 'Đánh dấu hoàn thành' %></button>
+          <% if (l.lab?.authored) { %>
+            <span class="lesson-done small muted" aria-live="polite"><%= l.done ? '✓ Đã hoàn thành' : 'Hoàn thành khi làm đúng tất cả bài tập SQL.' %></span>
+          <% } else { %>
+            <button class="lesson-done btn-ghost" type="button" data-lesson="<%= l.id %>" data-done="<%= l.done %>"><%= l.done ? '✓ Đã hoàn thành' : 'Đánh dấu hoàn thành' %></button>
+          <% } %>
         </div>
       <% }); %>
     </div>

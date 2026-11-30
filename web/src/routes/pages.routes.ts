@@ -8,7 +8,7 @@ import { LessonRow } from "../db/types";
 import { getSeededSqlLab, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import type { PublicSqlExercise } from "../services/sql-exercise";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
-import { COURSE_LEVELS, visibleCourseRecommendations } from "../services/course-catalog";
+import { COURSE_LEVELS, courseResourceLink, visibleCourseRecommendations } from "../services/course-catalog";
 
 export const pagesRouter = Router();
 
@@ -36,13 +36,13 @@ async function savedIdSet(userId?: number): Promise<Set<number>> {
 }
 
 async function getStudy(userId: number) {
-  const enrollments = await query<Course & { status: string; progress: number; total: number; done: number; tracked: boolean }>(
-    `SELECT c.*, e.status, e.progress, lp.total, lp.done, lp.tracked
+  const enrollments = await query<Course & { status: string; progress: number; total: number; done: number; tracked: boolean; authored: boolean }>(
+    `SELECT c.*, e.status, e.progress, lp.total, lp.done, lp.tracked, lp.authored
        FROM enrollments e JOIN courses c ON c.item_id = e.course_id
        CROSS JOIN LATERAL (
          SELECT count(*) FILTER (WHERE l.publication_state = 'published')::int AS total,
                 count(p.lesson_id) FILTER (WHERE l.publication_state = 'published')::int AS done,
-                count(p.lesson_id) > 0 AS tracked
+                count(p.lesson_id) > 0 AS tracked, bool_or(l.sql_exercise IS NOT NULL) AS authored
            FROM lessons l
            LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = e.user_id
           WHERE l.course_id = c.item_id AND l.approved
@@ -51,8 +51,9 @@ async function getStudy(userId: number) {
       ORDER BY e.updated_at DESC`,
     [userId],
   );
-  const saved = enrollments.map(({ total, done, tracked, ...course }) =>
-    tracked || (course.item_id < -1 && total > 0) ? { ...course, ...summarizeLessonProgress(total, done) } : course,
+  const saved = enrollments.map(({ total, done, tracked, authored, ...course }) =>
+    tracked || authored || (course.item_id < -1 && total > 0)
+      ? { ...course, ...summarizeLessonProgress(total, done) } : course,
   );
 
   let forYou: RecItem[] = [];
@@ -169,21 +170,33 @@ pagesRouter.get("/courses/:id", async (req, res) => {
        FROM attachments WHERE course_id = $1 AND approved ORDER BY id DESC`,
     [id],
   );
-  const lessons = await query<LessonRow & { exercise: PublicSqlExercise | null }>(
+  const lessons = await query<LessonRow & { exercises: PublicSqlExercise[] | null }>(
     `SELECT l.id, l.title, l.youtube_id, l.added_by, l.body_markdown, l.sql_fixture_key,
-            CASE WHEN l.sql_exercise IS NOT NULL THEN jsonb_build_object(
-              'prompt', l.sql_exercise->'prompt', 'setup', l.sql_exercise->'setup',
-              'hints', l.sql_exercise->'hints', 'version', l.sql_exercise->'version'
-            ) END AS exercise,
+            (SELECT jsonb_agg(jsonb_build_object(
+              'id', e.item->'id', 'title', e.item->'title', 'prompt', e.item->'prompt', 'setup', e.item->'setup',
+              'hints', e.item->'hints', 'version', e.item->'version', 'passed', s.user_id IS NOT NULL
+            ) ORDER BY e.position)
+             FROM jsonb_array_elements(l.sql_exercise) WITH ORDINALITY AS e(item, position)
+             LEFT JOIN lesson_sql_completions s ON s.lesson_id = l.id AND s.user_id = $2
+               AND s.example_index = (e.item->>'id')::int AND s.exercise_version = (e.item->>'version')::uuid
+            ) AS exercises,
             EXISTS(SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = $2) AS done
        FROM lessons l WHERE l.course_id = $1 AND l.approved AND l.publication_state = 'published'
       ORDER BY l.sort_order NULLS LAST, l.id`,
     [id, req.user?.id ?? 0],
   );
-  const labs = lessons.map(({ exercise, sql_fixture_key }) => {
-    if (exercise) return { setup: exercise.setup, starters: [""], exercise };
+  const labs = lessons.map(({ exercises, sql_fixture_key }) => {
+    if (exercises?.length) {
+      return { authored: true, choices: exercises.map((exercise, index) => ({
+        ...exercise, starter: "", label: exercise.title || "Bài tập " + (index + 1),
+      })) };
+    }
     const lab = getSeededSqlLab(sql_fixture_key);
-    return lab ? { setup: lab.setup, starters: lab.starters, exercise: null } : null;
+    return lab ? { authored: false, choices: lab.starters.map((starter, index) => ({
+      id: index, starter, setup: lab.setup, prompt: "", hints: [], version: "", passed: false,
+      label: index === 0 && starter ? "Ví dụ trong bài" :
+        lab.starters.length <= 2 ? "Bài tập" : "Bài tập " + index,
+    })) } : null;
   });
   const hasLessonStats = course.type === "Khóa học" && lessons.length > 0;
   const sqlLessonIds = lessons.filter((_, index) => labs[index]).map((lesson) => lesson.id);
@@ -202,20 +215,23 @@ pagesRouter.get("/courses/:id", async (req, res) => {
   const activityByLesson = new Map(activity.map((row) => [row.lessonId, row]));
   const labByLesson = new Map(lessons.map((lesson, index) => [lesson.id, labs[index]]));
   const validDrafts = drafts.filter((draft) =>
-    labByLesson.get(draft.lesson_id)?.starters[draft.example_index] !== undefined,
+    labByLesson.get(draft.lesson_id)?.choices.some((choice) => choice.id === draft.example_index),
   );
-  if (enrollment && (enrollment.tracked || (id < -1 && lessons.length))) {
+  const hasAuthoredSql = labs.some((lab) => lab?.authored);
+  if (enrollment && (enrollment.tracked || hasAuthoredSql || (id < -1 && lessons.length))) {
     enrollment = summarizeLessonProgress(lessons.length, lessons.filter((lesson) => lesson.done).length);
   }
   res.render("course", {
     title: course.title,
     course,
+    resourceLink: courseResourceLink(course.link),
     related,
     enrollment,
     savedIds,
     attachments,
     hasLessonStats,
     hasSqlLabs,
+    hasAuthoredSql,
     resumeLessonId: validDrafts[0]?.lesson_id,
     lessons: lessons.map((lesson, index) => {
       const lab = labs[index];

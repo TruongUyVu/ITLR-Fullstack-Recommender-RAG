@@ -668,7 +668,8 @@
     var button = lesson && lesson.querySelector(".lesson-done");
     if (button) {
       button.dataset.done = String(result.done);
-      button.textContent = result.done ? "✓ Đã hoàn thành" : "Đánh dấu hoàn thành";
+      button.textContent = result.done ? "✓ Đã hoàn thành"
+        : button.matches("button") ? "Đánh dấu hoàn thành" : "Hoàn thành khi làm đúng tất cả bài tập SQL.";
       lesson.classList.toggle("done", result.done);
     }
     var row = statsRows.get(String(lessonId));
@@ -733,7 +734,7 @@
       }
       return;
     }
-    var ld = t.closest && t.closest(".lesson-done");
+    var ld = t.closest && t.closest("button.lesson-done");
     if (ld) {
       var done = ld.getAttribute("data-done") === "true";
       postJSON("/api/lessons/" + ld.getAttribute("data-lesson") + "/complete", { undo: done }).then(function (res) {

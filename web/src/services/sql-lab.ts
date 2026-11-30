@@ -74,15 +74,20 @@ export function getSeededSqlLab(key: string | null | undefined) {
 }
 
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
-  const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; authored: boolean }>(
-    `SELECT l.course_id, l.sql_fixture_key, l.sql_exercise IS NOT NULL AS authored
+  const { rows: [lesson] } = await client.query<{ course_id: number; sql_fixture_key: string | null; authored_ids: number[] }>(
+    `SELECT l.course_id, l.sql_fixture_key, ARRAY(
+        SELECT (exercise->>'id')::int FROM jsonb_array_elements(l.sql_exercise) AS exercise
+      ) AS authored_ids
        FROM lessons l JOIN courses c ON c.item_id = l.course_id
       WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published'
       FOR SHARE OF l, c`,
     [lessonId],
   );
   if (!lesson) return null;
-  if (lesson.authored) return { courseId: lesson.course_id, starters: [""], fixtureKey: null };
+  if (lesson.authored_ids.length) {
+    return { courseId: lesson.course_id, exampleIds: lesson.authored_ids, starters: [], fixtureKey: null, authored: true };
+  }
   const lab = getSeededSqlLab(lesson?.sql_fixture_key);
-  return lab ? { courseId: lesson.course_id, starters: lab.starters, fixtureKey: lesson.sql_fixture_key } : null;
+  return lab ? { courseId: lesson.course_id, exampleIds: lab.starters.map((_, i) => i),
+    starters: lab.starters, fixtureKey: lesson.sql_fixture_key, authored: false } : null;
 }

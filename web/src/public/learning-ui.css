@@ -499,8 +499,6 @@ body.admin-shell::before {
 .admin-content-form > p { margin: 0; }
 .admin-field-wide { grid-column: 1 / -1; }
 .admin-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.admin-content-form .admin-sql-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.admin-content-form .admin-sql-toggle input { width: auto; margin: 0; accent-color: var(--brand-600); }
 .admin-sql-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -515,6 +513,7 @@ body.admin-shell::before {
 .admin-sql-fields legend { color: var(--brand-700); font-weight: 650; padding: 0 5px; }
 .admin-sql-fields textarea.admin-sql-code { font-family: ui-monospace, monospace; }
 .sql-exercise-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-exercise-count { color: var(--brand-700); font-weight: 650; }
 .admin-shell #bai-hoc { scroll-margin-top: 103px; }
 .admin-lesson-order-bar { display: grid; gap: 8px; margin: 0 0 12px; }
 .admin-lesson-order-bar p { margin: 0; }

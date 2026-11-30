@@ -9,35 +9,36 @@
     }
   }
 
-  window.createSqlLabDrafts = function (lab, examples, editor, picker) {
+  window.createSqlLabDrafts = function (lab, choices, editor, picker) {
     const lessonId = lab.dataset.lessonId;
     const userId = document.body.dataset.userId;
     const notice = lab.querySelector(".sql-lab-save-status");
     const retry = lab.querySelector("[data-sql-save-retry]");
     const stored = new Map(JSON.parse(lab.dataset.drafts).map((draft) => [draft.example_index, draft]));
-    const drafts = examples.map((example, index) => {
+    const drafts = new Map(choices.map(({ id: index, starter }) => {
       const saved = stored.get(index);
       const key = "itlr:sql-draft:" + userId + ":" + lessonId + ":" + index;
       const pending = readPending(key);
-      const savedSql = saved?.sql_text ?? example;
+      const savedSql = saved?.sql_text ?? starter;
       const revision = saved?.revision ?? 0;
       const recovered = typeof pending?.sql === "string";
       const sql = recovered ? pending.sql : savedSql;
       const sameVersion = pending?.revision === revision ||
         (pending?.revision + 1 === revision && pending?.sentSql === savedSql);
       const conflict = recovered && sql !== savedSql && !sameVersion ? revision : null;
-      return {
+      return [index, {
         index, key, sql, savedSql, revision, conflict,
         editedAt: recovered ? pending.editedAt || 0 : 0,
         verifiedSql: recovered && pending.complete ? sql : null,
         sentSql: null, saving: false, error: "", timer: 0, queue: Promise.resolve(),
-      };
-    });
+      }];
+    }));
 
-    const recovered = drafts.reduce((latest, draft) => draft.editedAt > (latest?.editedAt || 0) ? draft : latest, null);
-    let selected = recovered?.index ?? Number(picker?.value || 0);
+    const recovered = Array.from(drafts.values()).reduce((latest, draft) =>
+      draft.editedAt > (latest?.editedAt || 0) ? draft : latest, null);
+    let selected = recovered?.index ?? Number(picker?.value ?? choices[0].id);
     if (picker) picker.value = String(selected);
-    editor.value = drafts[selected].sql;
+    editor.value = drafts.get(selected).sql;
 
     function dirty(draft) {
       return draft.sql !== draft.savedSql || draft.verifiedSql !== null || draft.sentSql !== null;
@@ -59,7 +60,7 @@
     }
 
     function render() {
-      const draft = drafts[selected];
+      const draft = drafts.get(selected);
       retry.hidden = draft.conflict === null && !draft.error;
       retry.disabled = draft.saving;
       retry.textContent = draft.conflict === null ? "Thử lưu lại" : "Lưu bản trong ô";
@@ -72,7 +73,7 @@
     }
 
     function save(index = selected, force = false) {
-      const draft = drafts[index];
+      const draft = drafts.get(index);
       window.clearTimeout(draft.timer);
       const operation = draft.queue.then(async () => {
         if (draft.conflict !== null) return false;
@@ -128,7 +129,7 @@
     }
 
     function stage() {
-      const draft = drafts[selected];
+      const draft = drafts.get(selected);
       draft.sql = editor.value;
       draft.editedAt = Date.now();
       if (draft.verifiedSql !== draft.sql) draft.verifiedSql = null;
@@ -143,12 +144,12 @@
     function select(index) {
       void save(selected);
       selected = index;
-      editor.value = drafts[selected].sql;
+      editor.value = drafts.get(selected).sql;
       render();
     }
 
     function markCorrect() {
-      const draft = drafts[selected];
+      const draft = drafts.get(selected);
       draft.verifiedSql = draft.sql;
       draft.editedAt = Date.now();
       remember(draft);
@@ -156,13 +157,13 @@
     }
 
     function flushPending() {
-      for (const draft of drafts) {
+      for (const draft of drafts.values()) {
         if (dirty(draft) && draft.conflict === null) void save(draft.index);
       }
     }
 
     retry.addEventListener("click", () => {
-      const draft = drafts[selected];
+      const draft = drafts.get(selected);
       if (draft.conflict !== null) {
         draft.revision = draft.conflict;
         draft.conflict = null;
@@ -175,7 +176,7 @@
     });
     window.addEventListener("pagehide", flushPending);
     window.addEventListener("online", flushPending);
-    for (const draft of drafts) remember(draft);
+    for (const draft of drafts.values()) remember(draft);
     render();
     flushPending();
     return { select, stage, save, markCorrect };

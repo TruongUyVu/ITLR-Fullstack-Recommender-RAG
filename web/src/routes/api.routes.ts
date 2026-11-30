@@ -411,17 +411,21 @@ apiRouter.post("/lessons/:id/complete", requireAuth, async (req, res) => {
   if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
     return res.status(400).json({ error: "ID không hợp lệ." });
   }
-  const visibleLesson = `SELECT l.course_id FROM lessons l JOIN courses c ON c.item_id = l.course_id
+  const visibleLesson = `SELECT l.course_id, l.sql_exercise IS NOT NULL AS authored
+     FROM lessons l JOIN courses c ON c.item_id = l.course_id
      WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published'`;
   const rows = await query<{ course_id: number }>(visibleLesson, [id]);
   if (!rows.length) return res.status(404).json({ error: "Bài học không tồn tại." });
   const undo = req.body?.undo === true || req.body?.undo === "true";
   const courseId = rows[0].course_id;
   const result = await withCourseProgress(req.user!.id, courseId, async (client) => {
-    const active = await client.query(visibleLesson + " FOR SHARE OF l, c", [id]);
-    return active.rowCount ? setLessonCompletion(client, req.user!.id, courseId, id, !undo) : null;
+    const active = await client.query<{ authored: boolean }>(visibleLesson + " FOR SHARE OF l, c", [id]);
+    if (!active.rowCount) return null;
+    if (active.rows[0].authored) return "sql-required" as const;
+    return setLessonCompletion(client, req.user!.id, courseId, id, !undo);
   });
   if (!result) return res.status(404).json({ error: "Bài học không tồn tại." });
+  if (result === "sql-required") return res.status(400).json({ error: "Cần làm đúng tất cả bài tập SQL để hoàn thành bài học." });
   res.json({ ok: true, ...result });
 });
 
@@ -446,7 +450,7 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
   const { courseId } = target;
   const result = await withCourseProgress(userId, courseId, async (client) => {
     const lesson = await findLessonSqlLab(client, id);
-    if (lesson?.starters[exampleIndex] === undefined) return { kind: "not-found" } as const;
+    if (!lesson?.exampleIds.includes(exampleIndex)) return { kind: "not-found" } as const;
 
     const key = [userId, id, exampleIndex];
     const { rows: [current] } = await client.query<{ revision: number; sql_text: string }>(
@@ -467,7 +471,7 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
       [...key, sql],
     );
     // Checking runs in the browser. Completion is the same self-reported progress as the lesson button.
-    const progress = complete ? await setLessonCompletion(client, userId, courseId, id, true) : null;
+    const progress = complete && !lesson.authored ? await setLessonCompletion(client, userId, courseId, id, true) : null;
     return { kind: "saved", revision: saved.revision, progress } as const;
   });
 

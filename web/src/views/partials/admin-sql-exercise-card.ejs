@@ -1,0 +1,24 @@
+<fieldset class="admin-sql-fields" data-sql-fields data-id="<%= exercise?.id ?? '' %>">
+  <legend data-sql-number>Bài tập <%= number %></legend>
+  <label class="admin-field-wide">Tên bài tập SQL <span class="muted small">(tùy chọn)</span>
+    <input type="text" data-sql-key="title" maxlength="150" value="<%= exercise?.title ?? '' %>">
+  </label>
+  <label class="admin-field-wide">Đề bài SQL
+    <textarea data-sql-key="prompt" rows="3" maxlength="4000"><%= exercise?.prompt ?? '' %></textarea>
+  </label>
+  <label>Dữ liệu mẫu SQL <span class="muted small">(tùy chọn)</span>
+    <textarea class="admin-sql-code" data-sql-key="setup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO …;"><%= exercise?.setup ?? '' %></textarea>
+  </label>
+  <label>Câu SQL đáp án
+    <textarea class="admin-sql-code" data-sql-key="answer" rows="7" maxlength="8000" spellcheck="false" placeholder="Trả kết quả bằng SELECT hoặc RETURNING"><%= exercise?.answer ?? '' %></textarea>
+  </label>
+  <label class="admin-field-wide">Gợi ý SQL <span class="muted small">(tối đa 3, mỗi gợi ý một dòng)</span>
+    <textarea data-sql-key="hints" rows="3" maxlength="1600"><%= exercise?.hints ?? '' %></textarea>
+  </label>
+  <div class="admin-content-actions admin-field-wide">
+    <button class="btn-ghost" type="button" data-sql-verify>Chạy thử đáp án</button>
+    <button class="btn-ghost xs" type="button" data-sql-remove>Gỡ bài tập</button>
+    <span class="small" data-sql-author-status role="status"></span>
+  </div>
+  <div class="admin-field-wide" data-sql-author-output hidden></div>
+</fieldset>

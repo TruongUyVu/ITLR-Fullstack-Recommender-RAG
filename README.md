@@ -290,7 +290,9 @@ công khai, không cần xin ai.
 
 Trong trang quản lý khóa học, chọn **Sửa thông tin khóa học** hoặc **Sửa bài**. Kéo tay nắm ở cột **Thứ tự** hoặc dùng nút lên xuống, rồi bấm **Lưu thứ tự**. Các thay đổi giữ nguyên tiến độ đã lưu theo từng bài.
 
-Khi thêm hoặc sửa bài, bật **Thêm bài tập SQL** để nhập đề, dữ liệu mẫu, câu SQL đáp án và tối đa ba gợi ý. Dùng **Chạy thử đáp án** để xem bảng kết quả trước khi xuất bản. Câu SQL đáp án và dữ liệu đối chiếu được lưu cho phần chấm bài. Sinh viên chạy câu SQL của mình trên dữ liệu mẫu và có thể mở gợi ý từng bước khi kết quả chưa đúng.
+Khi thêm hoặc sửa bài học, bấm **Thêm bài tập SQL** cho mỗi bài tập cần tạo, tối đa 12 bài tập trong một bài học. Nhập đề, dữ liệu mẫu, câu SQL đáp án và tối đa ba gợi ý cho từng bài tập. Dùng **Chạy thử đáp án** để xem bảng kết quả trước khi xuất bản. Sinh viên chọn từng bài tập, chạy câu SQL của mình và mở gợi ý từng bước khi kết quả chưa đúng. Bài học tự đánh dấu hoàn thành khi tất cả bài tập đang xuất bản đều đã được làm đúng.
+
+Trong thông tin khóa học, mục **Liên kết đến khóa học gốc** nhận link YouTube hoặc website dùng HTTP hoặc HTTPS. Sinh viên có thể mở liên kết từ trang khóa học.
 
 ### Khóa mẫu PostgreSQL
 

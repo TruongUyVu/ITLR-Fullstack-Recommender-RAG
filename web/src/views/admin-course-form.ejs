@@ -31,8 +31,8 @@
   <label class="admin-field-wide">Mô tả khóa học
     <textarea name="description" rows="4" maxlength="8000" required><%= values.description || '' %></textarea>
   </label>
-  <label class="admin-field-wide">Link tài nguyên <span class="muted small">(tùy chọn)</span>
-    <input type="url" name="link" maxlength="2000" value="<%= values.link || '' %>">
+  <label class="admin-field-wide">Link khóa học trên YouTube hoặc website khác <span class="muted small">(tùy chọn)</span>
+    <input type="text" inputmode="url" name="link" maxlength="2000" placeholder="https://..." value="<%= values.link || '' %>">
   </label>
   <%- include('partials/admin-editor-actions') %>
 </form>

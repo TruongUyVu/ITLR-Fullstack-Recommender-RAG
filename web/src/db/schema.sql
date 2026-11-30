@@ -179,6 +179,7 @@ ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEF
   CHECK (publication_state IN ('draft', 'published', 'hidden'));
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS draft_content JSONB;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS sql_exercise JSONB;
+CREATE SEQUENCE IF NOT EXISTS sql_exercise_ids AS INTEGER;
 ALTER TABLE lessons ALTER COLUMN youtube_id DROP NOT NULL;
 DO $lesson_schema$
 BEGIN
@@ -222,6 +223,30 @@ CREATE TABLE IF NOT EXISTS lesson_progress (
   completed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, lesson_id)
 );
+
+CREATE TABLE IF NOT EXISTS lesson_sql_completions (
+  user_id          INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  lesson_id        INTEGER NOT NULL REFERENCES lessons (id) ON DELETE CASCADE,
+  example_index    INTEGER NOT NULL CHECK (example_index >= 0),
+  exercise_version UUID NOT NULL,
+  PRIMARY KEY (user_id, lesson_id, example_index)
+);
+CREATE INDEX IF NOT EXISTS idx_lesson_sql_completions_lesson ON lesson_sql_completions (lesson_id);
+
+-- The earlier single exercise used slot 0 in drafts and history.
+INSERT INTO lesson_sql_completions (user_id, lesson_id, example_index, exercise_version)
+SELECT p.user_id, l.id, 0, (l.sql_exercise->>'version')::uuid
+  FROM lessons l JOIN lesson_progress p ON p.lesson_id = l.id
+ WHERE jsonb_typeof(l.sql_exercise) = 'object'
+ON CONFLICT DO NOTHING;
+UPDATE lessons SET sql_exercise = jsonb_build_array(sql_exercise || '{"id":0,"title":""}'::jsonb)
+ WHERE jsonb_typeof(sql_exercise) = 'object';
+UPDATE lessons
+   SET draft_content = (draft_content - 'sqlExercise') || jsonb_build_object('sqlExercises',
+     CASE WHEN jsonb_typeof(draft_content->'sqlExercise') = 'object'
+          THEN jsonb_build_array((draft_content->'sqlExercise') || '{"id":0,"title":""}'::jsonb)
+          ELSE '[]'::jsonb END)
+ WHERE draft_content ? 'sqlExercise';
 
 CREATE TABLE IF NOT EXISTS lesson_sql_drafts (
   user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,

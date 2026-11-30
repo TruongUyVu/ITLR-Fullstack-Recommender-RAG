@@ -95,13 +95,13 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
   }
 
   for (const lab of document.querySelectorAll(".sql-lab")) {
-    const starters = JSON.parse(lab.dataset.starters);
-    const setup = JSON.parse(lab.dataset.setup);
-    const exerciseVersion = lab.dataset.exerciseVersion;
-    const authoredHints = JSON.parse(lab.dataset.hints || "[]");
+    const choices = JSON.parse(lab.dataset.choices);
+    const byId = new Map(choices.map((choice) => [choice.id, choice]));
     const editor = lab.querySelector(".sql-lab-editor");
     const picker = lab.querySelector(".sql-lab-example");
-    const drafts = window.createSqlLabDrafts(lab, starters, editor, picker);
+    const drafts = window.createSqlLabDrafts(lab, choices, editor, picker);
+    const exercisePrompt = lab.querySelector("[data-exercise-prompt]");
+    const exerciseCount = lab.querySelector("[data-exercise-count]");
     const status = lab.querySelector(".sql-lab-status");
     const feedback = lab.querySelector(".sql-lab-feedback");
     const hintButton = lab.querySelector("[data-sql-hint]");
@@ -121,12 +121,12 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
     let activeAttempt = null;
     const references = new Map();
 
-    const currentIndex = () => Number(picker?.value || 0);
-    const workedExample = () => starters[currentIndex()];
-    const labels = picker ? [...picker.options].map((option) => option.textContent.trim())
-      : [workedExample() ? "Ví dụ trong bài" : "Bài tập"];
+    const currentIndex = () => Number(picker?.value ?? choices[0].id);
+    const currentChoice = () => byId.get(currentIndex());
+    const workedExample = () => currentChoice().starter;
+    const labels = new Map(choices.map(({ id, label }) => [id, label]));
     const history = createSqlHistory(lab, labels, (attempt) => {
-      if (running || !Object.hasOwn(starters, attempt.exampleIndex)) return;
+      if (running || !byId.has(attempt.exampleIndex)) return;
       if (picker) picker.value = String(attempt.exampleIndex);
       drafts.select(attempt.exampleIndex);
       editor.value = attempt.sql;
@@ -147,6 +147,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
     }
 
     async function checkAuthoredExercise(sql) {
+      const { id: exerciseId, setup, version } = currentChoice();
       const { actual, comparisonData } = await runSqlWorker(lab.dataset.worker, { setup, sql, collect: true });
       if (actual.error) return { actual, comparison: { state: "sql-error" } };
       if (!comparisonData) return { actual, comparison: { state: "limit" } };
@@ -154,7 +155,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       const response = await fetch("/api/lessons/" + lab.dataset.lessonId + "/sql-check", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({ version: exerciseVersion, results: comparisonData }),
+        body: JSON.stringify({ exerciseId, version, results: comparisonData }),
         signal: AbortSignal.timeout(15000),
       });
       const comparison = await response.json();
@@ -186,6 +187,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
 
     function offerHints(result, sql) {
       const incorrect = result.actual.error || ["different", "limit"].includes(result.comparison?.state);
+      const authoredHints = currentChoice().hints;
       hintSteps = authoredHints.length && incorrect ? authoredHints : sqlHintSteps({ ...result, sql });
       hintButton.hidden = !hintSteps.length;
     }
@@ -216,6 +218,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       clearCheck();
       resetHints();
       if (answerButton) answerButton.hidden = !workedExample();
+      if (exercisePrompt) exercisePrompt.textContent = currentChoice().prompt;
       resetButton.textContent = workedExample() ? "Khôi phục câu mẫu" : "Làm lại từ đầu";
       output.run.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
       status.textContent = "";
@@ -224,6 +227,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       drafts.select(Number(picker.value));
       resetResults();
     });
+    if (exercisePrompt) exercisePrompt.textContent = currentChoice().prompt;
 
     async function run(action) {
       if (running || (action === "answer" && !workedExample())) return;
@@ -259,10 +263,11 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
         target.replaceChildren();
       }
       try {
-        const result = checking && exerciseVersion
+        const choice = currentChoice();
+        const result = checking && choice.version
           ? await checkAuthoredExercise(sql)
           : await runSqlWorker(lab.dataset.worker, {
-              setup, sql,
+              setup: choice.setup, sql,
               answerSQL: checking ? workedExample() || undefined : undefined,
               reference: checking && !workedExample() ? await referenceForExercise() : undefined,
             });
@@ -277,7 +282,21 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
             ? output.run.textContent
             : outcome === "different" ? feedback.innerText : status.textContent;
           recordAttempt(action, outcome, sql, detail);
-          if (result.comparison.state === "correct") {
+          if (result.comparison.progress) {
+            const { passed, progress } = result.comparison;
+            const correct = new Set(passed);
+            for (const option of picker.options) {
+              const id = Number(option.value);
+              option.textContent = labels.get(id) + (correct.has(id) ? " ✓" : "");
+            }
+            exerciseCount.textContent = correct.size + "/" + choices.length + " bài tập SQL đã đúng";
+            document.dispatchEvent(new CustomEvent("course:lesson-progress", {
+              detail: { lessonId: lab.dataset.lessonId, progress },
+            }));
+            status.textContent = progress.done
+              ? "Đúng hết. Đã hoàn thành bài học."
+              : "Đúng bài tập này. Còn " + (choices.length - correct.size) + " bài tập SQL cần làm đúng.";
+          } else if (result.comparison.state === "correct") {
             status.textContent += " Đang lưu tiến độ…";
             const saved = await drafts.markCorrect();
             status.textContent = saved
@@ -309,7 +328,7 @@ const { createSqlHistory } = await import("./sql-lab-history.mjs" + new URL(impo
       button.addEventListener("click", () => {
         const action = button.dataset.sqlAction;
         if (action === "reset") {
-          editor.value = starters[currentIndex()];
+          editor.value = workedExample();
           drafts.stage();
           resetResults();
           editor.focus();

@@ -1,25 +1,29 @@
-<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-starters="<%= JSON.stringify(lab.starters) %>" data-setup="<%= JSON.stringify(lab.setup) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>"<% if (lab.exercise) { %> data-exercise-version="<%= lab.exercise.version %>" data-hints="<%= JSON.stringify(lab.exercise.hints) %>"<% } %>>
-  <% const selected = drafts[0]?.example_index ?? 0; %>
+<section class="sql-lab" aria-label="Thực hành SQL" data-lesson-id="<%= lessonId %>" data-drafts="<%= JSON.stringify(drafts) %>" data-choices="<%= JSON.stringify(lab.choices) %>" data-worker="/sql-lab-worker.js?v=<%= ASSET_VER %>">
+  <% const selected = lab.choices.find(choice => choice.id === drafts[0]?.example_index)
+    ?? lab.choices.find(choice => lab.authored && !choice.passed) ?? lab.choices[0];
+     const hasExample = lab.choices.some(choice => choice.starter); %>
   <h3>Thực hành SQL</h3>
-  <% if (lab.exercise) { %><p class="sql-exercise-prompt"><%= lab.exercise.prompt %></p><% } %>
+  <% if (lab.authored) { %>
+    <p class="small sql-exercise-count" data-exercise-count aria-live="polite"><%= lab.choices.filter(choice => choice.passed).length %>/<%= lab.choices.length %> bài tập SQL đã đúng</p>
+  <% } %>
   <p class="muted small">Mỗi lượt bắt đầu từ dữ liệu mẫu. Phần kiểm tra đối chiếu giá trị theo thứ tự cột và chấp nhận các dòng ở vị trí khác nhau.</p>
-  <% if (lab.starters.length > 1) { %>
-    <label for="sql-example-<%= lessonId %>">Chọn câu SQL</label>
+  <% if (lab.authored || lab.choices.length > 1) { %>
+    <label for="sql-example-<%= lessonId %>"><%= lab.authored ? "Chọn bài tập SQL" : "Chọn câu SQL" %></label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
-      <option value="0" <%= selected === 0 ? "selected" : "" %>>Ví dụ trong bài</option>
-      <% lab.starters.slice(1).forEach((_, i) => { %>
-        <option value="<%= i + 1 %>" <%= selected === i + 1 ? "selected" : "" %>>Bài tập<%= lab.starters.length > 2 ? ' ' + (i + 1) : '' %></option>
-      <% }); %>
+      <% for (const choice of lab.choices) { %>
+        <option value="<%= choice.id %>" <%= selected.id === choice.id ? "selected" : "" %>><%= choice.label %><%= choice.passed ? " ✓" : "" %></option>
+      <% } %>
     </select>
   <% } %>
+  <% if (lab.authored) { %><p class="sql-exercise-prompt" data-exercise-prompt><%= selected.prompt %></p><% } %>
   <label for="sql-editor-<%= lessonId %>">Câu lệnh SQL</label>
-  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Nhập câu SQL của bạn…"><%= drafts[0]?.sql_text ?? lab.starters[selected] %></textarea>
+  <textarea id="sql-editor-<%= lessonId %>" class="sql-lab-editor" rows="8" maxlength="8000" spellcheck="false" autocapitalize="off" placeholder="Nhập câu SQL của bạn…"><%= drafts.find(draft => draft.example_index === selected.id)?.sql_text ?? selected.starter %></textarea>
   <div class="sql-lab-toolbar">
     <button class="btn-ghost" type="button" data-sql-action="run">Chạy SQL</button>
     <button class="btn-primary" type="button" data-sql-action="check">Kiểm tra đáp án</button>
     <button class="btn-ghost" type="button" data-sql-hint aria-expanded="false" aria-controls="sql-hints-<%= lessonId %>" hidden>Gợi ý</button>
-    <% if (lab.starters.some(Boolean)) { %><button class="btn-ghost" type="button" data-sql-action="answer"<% if (!lab.starters[selected]) { %> hidden<% } %>>Chạy đáp án</button><% } %>
-    <button class="btn-ghost" type="button" data-sql-action="reset"> <%= lab.starters[selected] ? "Khôi phục câu mẫu" : "Làm lại từ đầu" %></button>
+    <% if (hasExample) { %><button class="btn-ghost" type="button" data-sql-action="answer"<% if (!selected.starter) { %> hidden<% } %>>Chạy đáp án</button><% } %>
+    <button class="btn-ghost" type="button" data-sql-action="reset"> <%= selected.starter ? "Khôi phục câu mẫu" : "Làm lại từ đầu" %></button>
   </div>
   <div class="sql-lab-save-row">
     <p class="sql-lab-save-status small muted" role="status"><%= drafts.length ? "Đã lưu SQL cho bài này." : "SQL sẽ tự lưu khi bạn chỉnh sửa." %></p>
@@ -33,7 +37,7 @@
   </section>
   <div class="sql-lab-results">
     <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
-    <% if (lab.starters.some(Boolean)) { %><section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section><% } %>
+    <% if (hasExample) { %><section aria-label="Kết quả đáp án" data-sql-answer hidden><h4>Kết quả đáp án</h4><div data-sql-output="answer"></div></section><% } %>
   </div>
   <details class="sql-lab-history">
     <summary>Lịch sử làm bài</summary>
