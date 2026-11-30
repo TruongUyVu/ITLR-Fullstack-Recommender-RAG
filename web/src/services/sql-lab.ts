@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
 import { publishedSqlHiddenCases, type PublishedSqlExercise, type SqlHiddenCase } from "./sql-exercise";
-import { postgreSqlHiddenCases } from "./postgresql-hidden-fixtures";
+import { postgreSqlHiddenCases, postgreSqlRandomSetups } from "./postgresql-hidden-fixtures";
 
 export const POSTGRESQL_COURSE_ID = -1;
 
@@ -125,10 +125,12 @@ export function getSeededSqlExercise(key: string | null): SeededSqlExercise | un
   const exercise = seededExercises.get(key);
   const lab = getSeededSqlLab(key);
   const hiddenCases = postgreSqlHiddenCases.get(key);
+  const randomSetup = postgreSqlRandomSetups.get(key);
   const answer = exercise?.answer ?? (exercise && lab?.examples[exercise.id]);
-  if (!exercise || !lab || !answer || !hiddenCases?.length) return undefined;
+  if (!exercise || !lab || !answer || !hiddenCases?.length || !randomSetup) return undefined;
   return { ...exercise, answer, title: "Bài tập tự thực hành", setup: lab.practiceSetup,
     hiddenCases: hiddenCases.map((sql) => ({ setup: lab.practiceSetup + "\n" + sql })),
+    randomEnabled: true, randomSetup: lab.practiceSetup.replaceAll("CREATE TEMP TABLE ", "CREATE TABLE ") + "\n" + randomSetup,
     guidance: getSeededSqlWritingGuidance(key) };
 }
 

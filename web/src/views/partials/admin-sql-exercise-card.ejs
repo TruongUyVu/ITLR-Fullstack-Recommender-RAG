@@ -20,7 +20,7 @@
       <strong>Dữ liệu kiểm tra ẩn</strong>
       <button class="btn-ghost xs" type="button" data-sql-hidden-add>Thêm bộ dữ liệu ẩn</button>
     </div>
-    <p class="muted small">Mỗi bộ cần tạo và nạp dữ liệu cho các bảng trong đề. Khi xuất bản, ít nhất một bộ phải cho kết quả khác dữ liệu mẫu. Giới hạn <%= maxHiddenSqlCases %> bộ cho mỗi bài tập.</p>
+    <p class="muted small">Mỗi bộ cần tạo và nạp dữ liệu cho các bảng trong đề. Khi xuất bản, ít nhất một bộ ẩn phải cho kết quả khác dữ liệu mẫu. Có thể dùng tối đa <%= maxHiddenSqlCases %> bộ cố định.</p>
     <% const hiddenSetups = exercise?.hiddenSetups ?? (exercise?.hiddenSetup ? [exercise.hiddenSetup] : [""]); %>
     <div data-sql-hidden-list>
       <% hiddenSetups.forEach((setup, index) => { %>
@@ -28,6 +28,14 @@
       <% }); %>
     </div>
     <template data-sql-hidden-template><%- include('admin-sql-hidden-case', { setup: "", number: 1 }) %></template>
+    <label class="admin-sql-random-toggle">
+      <input type="checkbox" data-sql-random-toggle <%= exercise?.randomEnabled ? "checked" : "" %>>
+      Tạo dữ liệu ẩn ngẫu nhiên mỗi lượt chạy
+    </label>
+    <label data-sql-random-field <% if (!exercise?.randomEnabled) { %>hidden<% } %>>SQL tạo dữ liệu ngẫu nhiên
+      <span class="muted small">Dùng CREATE TABLE và INSERT với random() hoặc generate_series(). Có thể dùng bộ ngẫu nhiên riêng hoặc cùng các bộ cố định.</span>
+      <textarea class="admin-sql-code" data-sql-key="randomSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO … SELECT … random() …;"><%= exercise?.randomSetup ?? "" %></textarea>
+    </label>
   </div>
   <label class="admin-field-wide">Gợi ý SQL <span class="muted small">(tối đa 3, mỗi gợi ý một dòng)</span>
     <textarea data-sql-key="hints" rows="3" maxlength="1600"><%= exercise?.hints ?? '' %></textarea>

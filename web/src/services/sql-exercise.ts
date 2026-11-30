@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { executeLabSql, SqlGraderUnavailable, type SqlDisplayResult } from "./sql-grader";
+import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable, type SqlDisplayResult } from "./sql-grader";
 
 const referenceLimit = 160000;
 const maxExercises = 12;
@@ -34,6 +34,8 @@ export interface SqlExerciseDraft {
   setup: string;
   hiddenSetup?: string;
   hiddenSetups?: string[];
+  randomEnabled?: boolean;
+  randomSetup?: string;
   answer: string;
   hints: string;
 }
@@ -55,6 +57,8 @@ export interface PublishedSqlExercise extends PublicSqlExercise {
   hiddenSetup?: string;
   hiddenReference?: SqlComparisonData;
   hiddenCases?: SqlHiddenCase[];
+  randomEnabled?: boolean;
+  randomSetup?: string;
 }
 
 export interface SqlHiddenCase {
@@ -71,9 +75,9 @@ export function publishedSqlHiddenCases(exercise: PublishedSqlExercise): SqlHidd
 
 export function editableSqlExercises(exercises: PublishedSqlExercise[] | null): SqlExerciseDraft[] {
   return (exercises ?? []).map((exercise) => {
-    const { id, title, prompt, guidance = "", setup, answer, hints, hiddenSetup, hiddenCases } = exercise;
+    const { id, title, prompt, guidance = "", setup, answer, hints, hiddenSetup, hiddenCases, randomEnabled, randomSetup } = exercise;
     const hiddenSetups = hiddenCases?.map((item) => item.setup) ?? (hiddenSetup ? [hiddenSetup] : []);
-    return { id, title, prompt, guidance, setup, hiddenSetups, answer, hints: hints.join("\n") };
+    return { id, title, prompt, guidance, setup, hiddenSetups, randomEnabled, randomSetup, answer, hints: hints.join("\n") };
   });
 }
 
@@ -81,7 +85,7 @@ export const splitSqlExerciseHints = (text: string) => text.split(/\r?\n/).map((
 
 type PendingExercise = Omit<PublishedSqlExercise, "id"> & { id: number | null };
 type ReferenceCheck = { actual?: SqlDisplayResult; error: string } |
-  { actual?: SqlDisplayResult; reference: SqlComparisonData; hiddenCases: SqlHiddenCase[] };
+  { actual?: SqlDisplayResult; reference: SqlComparisonData; hiddenCases: SqlHiddenCase[]; hiddenCount: number };
 const sqlText = (limit: number) => z.string().trim().max(limit).refine((value) => !value.includes("\u0000"));
 function normalizeHiddenSetups<T extends { hiddenSetup?: string; hiddenSetups?: string[] }>(
   { hiddenSetup, hiddenSetups, ...fields }: T,
@@ -93,16 +97,19 @@ export const sqlReferenceInput = z.object({
   setup: sqlText(16000),
   hiddenSetup: sqlText(16000).optional(),
   hiddenSetups: z.array(sqlText(16000)).max(maxHiddenSqlCases).optional(),
+  randomEnabled: z.boolean().default(false),
+  randomSetup: sqlText(16000).default(""),
   answer: sqlText(8000),
 }).transform(normalizeHiddenSetups);
 
 export async function checkSqlExerciseReference(
-  { setup, hiddenSetups, answer }: z.infer<typeof sqlReferenceInput>, previous?: PublishedSqlExercise,
+  { setup, hiddenSetups, randomEnabled, randomSetup, answer }: z.infer<typeof sqlReferenceInput>, previous?: PublishedSqlExercise,
 ): Promise<ReferenceCheck> {
   if (!answer) return { error: "Nhập câu SQL đáp án trước khi chạy thử." };
-  if (!hiddenSetups.length || hiddenSetups.some((value) => !value)) {
+  if ((!hiddenSetups.length && !randomEnabled) || hiddenSetups.some((value) => !value)) {
     return { error: "Nhập đầy đủ SQL cho ít nhất một bộ dữ liệu kiểm tra ẩn." };
   }
+  if (randomEnabled && !randomSetup) return { error: "Nhập SQL tạo dữ liệu ngẫu nhiên hoặc tắt tùy chọn này." };
   if (new Set([setup, ...hiddenSetups]).size !== hiddenSetups.length + 1) {
     return { error: "SQL tạo dữ liệu của các bộ mẫu và ẩn phải khác nhau." };
   }
@@ -136,16 +143,41 @@ export async function checkSqlExerciseReference(
     hiddenCases.push({ setup: caseSetup, reference: expected });
     if (!differsFromSample && (await compareSqlExercise(reference, expected)).state === "different") differsFromSample = true;
   }
+  if (randomEnabled) {
+    if (previous?.randomEnabled && previous.randomSetup === randomSetup) {
+      differsFromSample = true;
+    } else {
+      const random = await executeRandomLabSql(randomSetup, answer);
+      if (random.state !== "valid") {
+        const errors: Partial<Record<typeof random.state, string>> = {
+          "temporary-setup": "Bộ ngẫu nhiên cần dùng CREATE TABLE để giữ dữ liệu cho cả hai truy vấn. Hãy bỏ TEMP hoặc TEMPORARY.",
+          "invalid-setup": "SQL tạo dữ liệu ngẫu nhiên có lỗi. Kiểm tra câu tạo bảng, nạp dữ liệu và giao dịch.",
+          "large-setup": "Bộ dữ liệu ngẫu nhiên quá lớn. Hãy giảm số bản ghi được tạo.",
+          "invalid-reference": "Câu SQL đáp án cần trả kết quả ổn định trên cùng bộ dữ liệu ngẫu nhiên.",
+        };
+        return { actual, error: errors[random.state] ?? "Chưa chạy thử được bộ dữ liệu ngẫu nhiên." };
+      }
+      if (!differsFromSample) {
+        differsFromSample = (await compareSqlExercise(reference, random.comparisonData)).state === "different";
+        if (!differsFromSample) {
+          const retry = await executeRandomLabSql(randomSetup, answer);
+          differsFromSample = retry.state === "valid" &&
+            (await compareSqlExercise(reference, retry.comparisonData)).state === "different";
+        }
+      }
+    }
+  }
   if (!differsFromSample) {
     return { actual, error: "Ít nhất một bộ dữ liệu ẩn phải cho kết quả khác dữ liệu mẫu để phát hiện đáp án ghi sẵn." };
   }
-  return { actual, reference, hiddenCases };
+  return { actual, reference, hiddenCases, hiddenCount: hiddenCases.length + Number(randomEnabled) };
 }
 
 const draftInput = z.object({
   id: z.number().int().min(0).max(2147483647).nullable(),
   title: z.string(), prompt: z.string(), guidance: z.string().default(""),
   setup: z.string(), hiddenSetup: z.string().optional(),
+  randomEnabled: z.boolean().default(false), randomSetup: z.string().default(""),
   hiddenSetups: z.array(z.string()).max(maxHiddenSqlCases).optional(), answer: z.string(), hints: z.string(),
 }).transform(normalizeHiddenSetups);
 
@@ -158,6 +190,7 @@ async function prepareSqlExercise(
     [draft.prompt, "Đề bài SQL", 4000], [draft.guidance ?? "", "Hướng dẫn viết câu lệnh SQL", 1600],
     [draft.setup, "Dữ liệu mẫu SQL", 16000],
     [draft.answer, "Câu SQL đáp án", 8000], [hintText, "Gợi ý SQL", 1600],
+    [draft.randomSetup, "SQL tạo dữ liệu ngẫu nhiên", 16000],
     ...hiddenSetups.map((value, index) => [value, "Bộ dữ liệu ẩn " + (index + 1), 16000] as const),
   ] as const;
   const invalid = fields.find(([value, , max]) => value.length > max || value.includes("\u0000"));
@@ -174,12 +207,15 @@ async function prepareSqlExercise(
   const answer = draft.answer.trim();
   const sameSample = previous && previous.setup === setup && previous.answer === answer ? previous : undefined;
   try {
-    const checked = await checkSqlExerciseReference({ setup, hiddenSetups: hiddenSetups.map((value) => value.trim()), answer }, sameSample);
+    const randomSetup = draft.randomSetup.trim();
+    const checked = await checkSqlExerciseReference({
+      setup, hiddenSetups: hiddenSetups.map((value) => value.trim()), randomEnabled: draft.randomEnabled, randomSetup, answer,
+    }, sameSample);
     if ("error" in checked) return { error: checked.error };
     const { reference, hiddenCases } = checked;
     // Hidden cases affect new submissions. Keep credit already awarded for the same exercise.
     const version = sameSample?.version ?? randomUUID();
-    return { exercise: { ...fieldsToSave, setup, answer, hints, reference, hiddenCases, version } };
+    return { exercise: { ...fieldsToSave, setup, answer, randomSetup, hints, reference, hiddenCases, version } };
   } catch (error) {
     if (error instanceof SqlGraderUnavailable) return { error: error.message };
     throw error;

@@ -334,7 +334,9 @@ npm run seed:postgresql
 
 Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Câu lệnh chỉ đạt khi đúng trên dữ liệu mẫu và tất cả bộ dữ liệu ẩn. Khi chưa đạt, học viên thấy số bộ đã qua trên tổng số bộ (gồm cả bộ mẫu) và có thể mở gợi ý. Khi đạt, hệ thống hiển thị kết quả trên dữ liệu mẫu. Bài học hoàn thành sau khi tất cả bài tập bắt buộc đạt. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
 
-Khi tạo hoặc sửa bài SQL trong trang quản trị, bấm **Thêm bộ dữ liệu ẩn** để nhập tối đa 5 bộ riêng cho mỗi bài tập. Mỗi bộ tự tạo các bảng mà đề bài yêu cầu. Khi xuất bản, cần ít nhất một bộ ẩn và ít nhất một bộ phải làm thay đổi kết quả của câu SQL đáp án so với dữ liệu mẫu. Máy chủ kiểm tra tất cả bộ dữ liệu. Mỗi bài PostgreSQL cài sẵn có 3 bộ ẩn. Bài tự tạo có một bộ từ phiên bản trước vẫn chấm được với bộ đã lưu và có thể bổ sung thêm trong trang quản trị.
+Khi tạo hoặc sửa bài SQL trong trang quản trị, bấm **Thêm bộ dữ liệu ẩn** để nhập tối đa 5 bộ cố định. Bật **Tạo dữ liệu ẩn ngẫu nhiên mỗi lượt chạy** để dùng thêm một bộ ngẫu nhiên hoặc chỉ dùng bộ này. Nhập SQL tạo bảng bằng `CREATE TABLE` và nạp dữ liệu bằng các biểu thức như `random()` và `generate_series()`. Khi chấm, ứng dụng sinh dữ liệu một lần rồi chạy câu SQL học viên và câu đáp án trên hai bản sao độc lập của cùng bộ dữ liệu. Câu SQL đáp án cần cho kết quả ổn định trên cùng dữ liệu.
+
+Khi xuất bản, cần ít nhất một bộ ẩn và ít nhất một bộ phải làm thay đổi kết quả của câu SQL đáp án so với dữ liệu mẫu. Mỗi bài PostgreSQL cài sẵn có 3 bộ cố định và một bộ ngẫu nhiên. Bài tự tạo từ phiên bản trước tiếp tục dùng các bộ đã lưu. Có thể bật tùy chọn ngẫu nhiên trong trang quản trị.
 
 
 ---

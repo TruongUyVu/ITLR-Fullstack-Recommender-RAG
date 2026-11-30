@@ -567,7 +567,7 @@ adminRouter.post("/sql-exercises/verify", async (req, res) => {
   try {
     const checked = await checkSqlExerciseReference(input.data);
     if ("error" in checked) return res.status(400).json({ error: checked.error, actual: checked.actual });
-    return res.json({ actual: checked.actual, hiddenCount: checked.hiddenCases.length });
+    return res.json({ actual: checked.actual, hiddenCount: checked.hiddenCount });
   } catch (error) {
     if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
     throw error;

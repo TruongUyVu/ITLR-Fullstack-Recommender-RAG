@@ -5,6 +5,7 @@ const { Worker } = require("node:worker_threads");
 const maxBodyBytes = 128 * 1024;
 const maxRunning = 2;
 const timeoutMs = 12000;
+const randomTimeoutMs = 27000;
 let running = 0;
 let sandbox;
 
@@ -45,23 +46,39 @@ function initialize() {
 function execute(res, input) {
   running += 1;
   const worker = launchWorker({ ...input, sandbox });
-  const timeout = setTimeout(() => {
-    json(res, 200, { actual: { error: "Câu SQL chạy quá lâu. Hãy thu gọn truy vấn và thử lại." }, comparisonData: null });
+  const random = Boolean(input.referenceSql);
+  let status = 503;
+  let body = { error: "Chưa thể chạy SQL lúc này." };
+  let finished = false;
+  function finish(code, data) {
+    if (finished) return;
+    finished = true;
+    status = code;
+    body = data;
     void worker.terminate();
-  }, timeoutMs);
+  }
+  const timeout = setTimeout(() => {
+    if (random) finish(503, { error: "Không hoàn tất được lượt kiểm tra ngẫu nhiên." });
+    else finish(200, { actual: { error: "Câu SQL chạy quá lâu. Hãy thu gọn truy vấn và thử lại." }, comparisonData: null });
+  }, random ? randomTimeoutMs : timeoutMs);
   res.once("close", () => { void worker.terminate(); });
-  worker.once("message", (result) => json(res, 200, result));
-  worker.once("error", () => json(res, 503, { error: "Chưa thể chạy SQL lúc này." }));
+  worker.once("message", (result) => {
+    clearTimeout(timeout);
+    finish(200, result);
+  });
+  // Report only after the worker exits so the released slot is available to the caller's next query.
+  worker.once("error", () => {});
   worker.once("exit", () => {
     clearTimeout(timeout);
     running -= 1;
-    if (!res.headersSent) json(res, 503, { error: "Chưa thể chạy SQL lúc này." });
+    json(res, status, body);
   });
 }
 
 const server = http.createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") return json(res, sandbox ? 200 : 503, { ok: !!sandbox });
-  if (req.method !== "POST" || req.url !== "/run") return json(res, 404, { error: "Not found" });
+  const random = req.url === "/random";
+  if (req.method !== "POST" || (!random && req.url !== "/run")) return json(res, 404, { error: "Not found" });
   if (!sandbox) return json(res, 503, { error: "Dịch vụ thực hành SQL đang khởi động." });
   const chunks = [];
   let bytes = 0;
@@ -77,13 +94,14 @@ const server = http.createServer((req, res) => {
     if (res.headersSent) return;
     let input;
     try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
-    if (typeof input?.setup !== "string" || input.setup.length > 16000 ||
-        typeof input.sql !== "string" || input.sql.length > 8000 || !input.sql.trim() ||
-        input.setup.includes("\0") || input.sql.includes("\0")) {
+    const validQuery = (sql) => typeof sql === "string" && sql.length <= 8000 && sql.trim() && !sql.includes("\0");
+    if (typeof input?.setup !== "string" || input.setup.length > 16000 || input.setup.includes("\0") ||
+        (random && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
+        ((!random || input?.sql !== undefined) && !validQuery(input?.sql))) {
       return json(res, 400, { error: "Câu SQL không hợp lệ." });
     }
     if (running >= maxRunning) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
-    try { execute(res, { setup: input.setup, sql: input.sql }); }
+    try { execute(res, { setup: input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined }); }
     catch {
       running -= 1;
       json(res, 503, { error: "Chưa thể chạy SQL lúc này." });

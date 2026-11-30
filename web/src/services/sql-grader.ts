@@ -20,21 +20,25 @@ interface SqlRunResult {
   comparisonData: SqlComparisonData | null;
 }
 
+type RandomSqlResult =
+  | { state: "valid"; comparisonData: SqlComparisonData }
+  | { state: "correct" | "different" | "invalid-setup" | "temporary-setup" | "large-setup" | "invalid-reference" };
+
 export class SqlGraderUnavailable extends Error {
   constructor(readonly status: 429 | 503, message: string) {
     super(message);
   }
 }
 
-export async function executeLabSql(setup: string, sql: string): Promise<SqlRunResult> {
+async function callSqlGrader<T>(endpoint: "/run" | "/random", body: object, timeout: number): Promise<T> {
   const origin = process.env.SQL_GRADER_URL || "http://127.0.0.1:8091";
   let response: Response;
   try {
-    response = await fetch(new URL("/run", origin), {
+    response = await fetch(new URL(endpoint, origin), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ setup, sql }),
-      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new SqlGraderUnavailable(503, "Dịch vụ thực hành SQL chưa sẵn sàng. Hãy thử lại.");
@@ -43,5 +47,13 @@ export async function executeLabSql(setup: string, sql: string): Promise<SqlRunR
     if (response.status === 429) throw new SqlGraderUnavailable(429, "Đang xử lý các lượt chạy khác. Hãy thử lại.");
     throw new SqlGraderUnavailable(503, "Chưa thể chạy SQL lúc này. Hãy thử lại.");
   }
-  return await response.json() as SqlRunResult;
+  return await response.json() as T;
+}
+
+export function executeLabSql(setup: string, sql: string): Promise<SqlRunResult> {
+  return callSqlGrader("/run", { setup, sql }, 15000);
+}
+
+export function executeRandomLabSql(setup: string, referenceSql: string, sql?: string): Promise<RandomSqlResult> {
+  return callSqlGrader("/random", { setup, referenceSql, sql }, 30000);
 }

@@ -78,3 +78,37 @@ export const postgreSqlHiddenCases = new Map([
     INSERT INTO lab_enrollments
       SELECT student_id, 30, 'studying', DATE '2027-08-06' FROM lab_students WHERE student_id >= 100;`]],
 ]);
+
+export const postgreSqlRandomSetups = new Map([
+  ["Thiết kế bảng và nạp dữ liệu", `${reset}
+    INSERT INTO lab_students SELECT n, 'Học viên ' || n FROM generate_series(101, 104) AS n;
+    INSERT INTO lab_courses VALUES (51, 'Phân tích dữ liệu', 8);
+    INSERT INTO lab_enrollments
+      SELECT n, 51, 'studying', DATE '2028-01-01' + floor(random() * 180)::int
+      FROM generate_series(101, 104) AS n;`],
+  ["Lọc dữ liệu và kết hợp bảng", `${reset}
+    INSERT INTO lab_students
+      SELECT n, 'Học viên ' || n || '-' || floor(random() * 10000000)::int
+      FROM generate_series(101, 106) AS n;
+    INSERT INTO lab_courses VALUES (51, 'Phân tích dữ liệu', 8);
+    INSERT INTO lab_enrollments
+      SELECT student_id, 51, 'completed', DATE '2028-01-02' FROM lab_students WHERE student_id <= 103;`],
+  ["Thống kê tiến độ theo khóa", `${reset}
+    INSERT INTO lab_students SELECT n, 'Học viên ' || n FROM generate_series(101, 108) AS n;
+    INSERT INTO lab_courses VALUES (51, 'Phân tích dữ liệu', 8), (52, 'Quản trị dữ liệu', 6);
+    INSERT INTO lab_enrollments
+      SELECT n, 51, CASE WHEN random() < 0.5 THEN 'completed' ELSE 'studying' END, DATE '2028-01-03'
+      FROM generate_series(101, 104 + floor(random() * 5)::int) AS n;
+    INSERT INTO lab_enrollments
+      SELECT n, 52, CASE WHEN random() < 0.25 THEN 'completed' ELSE 'studying' END, DATE '2028-01-04'
+      FROM generate_series(101, 107) AS n;`],
+  ["Bài tổng kết — cập nhật và kiểm tra giao dịch", `${reset}
+    INSERT INTO lab_students VALUES (1, 'An');
+    INSERT INTO lab_students SELECT n, 'Học viên ' || n FROM generate_series(100, 165) AS n;
+    INSERT INTO lab_courses VALUES (20, 'SQL phân tích', 9), (30, 'Khóa khác', 12);
+    INSERT INTO lab_enrollments VALUES (1, 20, 'studying', DATE '2028-01-05'), (1, 30, 'completed', DATE '2028-01-05');
+    INSERT INTO lab_enrollments
+      SELECT n, 20, 'completed', DATE '2028-01-06' FROM generate_series(100, 102 + floor(random() * 60)::int) AS n;
+    INSERT INTO lab_enrollments
+      SELECT student_id, 30, 'studying', DATE '2028-01-07' FROM lab_students WHERE student_id >= 100;`],
+]);
