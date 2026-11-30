@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PoolClient } from "pg";
 import type { LessonRow } from "../db/types";
-import type { PublishedSqlExercise } from "./sql-exercise";
+import { publishedSqlHiddenCases, type PublishedSqlExercise, type SqlHiddenCase } from "./sql-exercise";
 import { postgreSqlHiddenCases } from "./postgresql-hidden-fixtures";
 
 export const POSTGRESQL_COURSE_ID = -1;
@@ -88,7 +88,10 @@ export function getSeededSqlWritingGuidance(key: string | null): string {
   return key ? seededWritingGuidance.get(key) || "" : "";
 }
 
-export type SeededSqlExercise = Omit<PublishedSqlExercise, "reference"> & { reference?: undefined };
+export type SeededSqlExercise = Omit<PublishedSqlExercise, "reference" | "hiddenCases"> & {
+  reference?: undefined;
+  hiddenCases: (Omit<SqlHiddenCase, "reference"> & { reference?: undefined })[];
+};
 
 const seededExercises = new Map([
   ["Thiết kế bảng và nạp dữ liệu", {
@@ -121,11 +124,12 @@ export function getSeededSqlExercise(key: string | null): SeededSqlExercise | un
   if (!key) return undefined;
   const exercise = seededExercises.get(key);
   const lab = getSeededSqlLab(key);
-  const hiddenCase = postgreSqlHiddenCases.get(key);
+  const hiddenCases = postgreSqlHiddenCases.get(key);
   const answer = exercise?.answer ?? (exercise && lab?.examples[exercise.id]);
-  if (!exercise || !lab || !answer || !hiddenCase) return undefined;
+  if (!exercise || !lab || !answer || !hiddenCases?.length) return undefined;
   return { ...exercise, answer, title: "Bài tập tự thực hành", setup: lab.practiceSetup,
-    hiddenSetup: lab.practiceSetup + "\n" + hiddenCase, guidance: getSeededSqlWritingGuidance(key) };
+    hiddenCases: hiddenCases.map((sql) => ({ setup: lab.practiceSetup + "\n" + sql })),
+    guidance: getSeededSqlWritingGuidance(key) };
 }
 
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
@@ -137,7 +141,9 @@ export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lesson
   );
   if (!lesson) return null;
   const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
-  const exercises = lesson.sql_exercise?.length ? lesson.sql_exercise : seeded ? [seeded] : [];
+  const exercises = lesson.sql_exercise?.length
+    ? lesson.sql_exercise.map((exercise) => ({ ...exercise, hiddenCases: publishedSqlHiddenCases(exercise) }))
+    : seeded ? [seeded] : [];
   if (!exercises.length) return null;
   return { courseId: lesson.course_id, exercises, exampleIds: exercises.map(({ id }) => id) };
 }

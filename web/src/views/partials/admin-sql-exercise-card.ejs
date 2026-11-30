@@ -15,10 +15,20 @@
   <label>Câu SQL đáp án
     <textarea class="admin-sql-code" data-sql-key="answer" rows="7" maxlength="8000" spellcheck="false" placeholder="Trả kết quả bằng SELECT hoặc RETURNING"><%= exercise?.answer ?? '' %></textarea>
   </label>
-  <label class="admin-field-wide">Dữ liệu kiểm tra ẩn <span class="muted small">(bắt buộc khi xuất bản)</span>
-    <span class="muted small">Tạo lại các bảng dùng trong đề với dữ liệu khác để đáp án trả về kết quả khác. Chỉ quản trị viên xem được bộ dữ liệu này.</span>
-    <textarea class="admin-sql-code" data-sql-key="hiddenSetup" rows="7" maxlength="16000" spellcheck="false" placeholder="CREATE TABLE …; INSERT INTO …;"><%= exercise?.hiddenSetup ?? '' %></textarea>
-  </label>
+  <div class="admin-field-wide admin-sql-hidden-cases">
+    <div class="admin-content-actions">
+      <strong>Dữ liệu kiểm tra ẩn</strong>
+      <button class="btn-ghost xs" type="button" data-sql-hidden-add>Thêm bộ dữ liệu ẩn</button>
+    </div>
+    <p class="muted small">Mỗi bộ cần tạo và nạp dữ liệu cho các bảng trong đề. Khi xuất bản, ít nhất một bộ phải cho kết quả khác dữ liệu mẫu. Giới hạn <%= maxHiddenSqlCases %> bộ cho mỗi bài tập.</p>
+    <% const hiddenSetups = exercise?.hiddenSetups ?? (exercise?.hiddenSetup ? [exercise.hiddenSetup] : [""]); %>
+    <div data-sql-hidden-list>
+      <% hiddenSetups.forEach((setup, index) => { %>
+        <%- include('admin-sql-hidden-case', { setup, number: index + 1 }) %>
+      <% }); %>
+    </div>
+    <template data-sql-hidden-template><%- include('admin-sql-hidden-case', { setup: "", number: 1 }) %></template>
+  </div>
   <label class="admin-field-wide">Gợi ý SQL <span class="muted small">(tối đa 3, mỗi gợi ý một dòng)</span>
     <textarea data-sql-key="hints" rows="3" maxlength="1600"><%= exercise?.hints ?? '' %></textarea>
   </label>

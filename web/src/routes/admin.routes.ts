@@ -13,7 +13,7 @@ import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
 import { splitSqlLessonAnswer } from "../services/sql-lab";
-import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, prepareSqlExercises,
+import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, maxHiddenSqlCases, prepareSqlExercises,
   reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { SqlGraderUnavailable } from "../services/sql-grader";
@@ -93,6 +93,10 @@ adminRouter.get("/login", (req, res) => {
 });
 
 adminRouter.use(requireAdmin);
+adminRouter.use((_req, res, next) => {
+  res.locals.maxHiddenSqlCases = maxHiddenSqlCases;
+  next();
+});
 
 adminRouter.post("/logout", (req, res) => {
   closeUserStreams(req.user!.id);
@@ -563,7 +567,7 @@ adminRouter.post("/sql-exercises/verify", async (req, res) => {
   try {
     const checked = await checkSqlExerciseReference(input.data);
     if ("error" in checked) return res.status(400).json({ error: checked.error, actual: checked.actual });
-    return res.json({ actual: checked.actual });
+    return res.json({ actual: checked.actual, hiddenCount: checked.hiddenCases.length });
   } catch (error) {
     if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
     throw error;

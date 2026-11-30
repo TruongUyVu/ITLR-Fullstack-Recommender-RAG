@@ -102,7 +102,7 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const exercise = target.exercises.find((value) => value.id === exerciseId && value.version === version);
   const changed = "Bài tập đã được cập nhật. Tải lại trang để dùng dữ liệu mới.";
   if (!exercise) return res.status(409).json({ error: changed });
-  if (!exercise.hiddenSetup || (exercise.reference && !exercise.hiddenReference?.length)) {
+  if (!exercise.hiddenCases.length) {
     return res.status(503).json({ error: "Bài tập đang chờ quản trị viên bổ sung bộ dữ liệu kiểm tra ẩn." });
   }
 
@@ -111,26 +111,28 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   activeGraders.add(userId);
   res.set("Cache-Control", "private, no-store");
   try {
-    const { actual, comparisonData } = await executeLabSql(exercise.setup, sql);
-    if (actual.error || !comparisonData) {
-      return res.json({ actual, comparison: { state: actual.error ? "sql-error" : "limit" } });
+    const sample = await executeLabSql(exercise.setup, sql);
+    const datasets = [{ setup: exercise.setup, reference: exercise.reference }, ...exercise.hiddenCases];
+    let passedDatasets = 0;
+    for (const [index, dataset] of datasets.entries()) {
+      const result = index === 0 ? sample : await executeLabSql(dataset.setup, sql);
+      if (result.actual.error || !result.comparisonData?.length) continue;
+      const expected = dataset.reference ?? await sqlExerciseReference(exercise, index, dataset.setup);
+      if ((await compareSqlExercise(expected, result.comparisonData)).state === "correct") passedDatasets += 1;
     }
-    const reference = exercise.reference ?? await sqlExerciseReference(exercise, "sample", exercise.setup);
-    const comparison = await compareSqlExercise(reference, comparisonData);
-    if (comparison.state !== "correct") return res.json({ actual, comparison });
-
-    const hidden = await executeLabSql(exercise.hiddenSetup, sql);
-    const hiddenReference = exercise.hiddenReference ?? await sqlExerciseReference(exercise, "hidden", exercise.hiddenSetup);
-    if (hidden.actual.error || !hidden.comparisonData ||
-        (await compareSqlExercise(hiddenReference, hidden.comparisonData)).state !== "correct") {
-      return res.json({ actual, comparison: { state: "hidden-different" } });
+    const counts = { passed: passedDatasets, total: datasets.length };
+    if (passedDatasets < counts.total) {
+      return res.json({ comparison: { state: "failed", datasets: counts } });
     }
 
     const { courseId } = target;
     const lesson = id.data;
     const outcome = await withCourseProgress(userId, courseId, async (client) => {
       const current = await findLessonSqlLab(client, lesson);
-      if (current?.courseId !== courseId || !current.exercises.some((e) => e.id === exerciseId && e.version === version)) return null;
+      const currentExercise = current?.exercises.find((e) => e.id === exerciseId && e.version === version);
+      if (current?.courseId !== courseId || !currentExercise ||
+          currentExercise.hiddenCases.length !== exercise.hiddenCases.length ||
+          currentExercise.hiddenCases.some((item, index) => item.setup !== exercise.hiddenCases[index].setup)) return null;
       await client.query(
         "INSERT INTO lesson_sql_completions (user_id, lesson_id, example_index, exercise_version) " +
         "VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, lesson_id, example_index) " +
@@ -145,9 +147,9 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
       const previous = await client.query("SELECT 1 FROM lesson_progress WHERE lesson_id = $1 AND user_id = $2", [lesson, userId]);
       const progress = await setLessonCompletion(client, userId, courseId, lesson,
         !!previous.rowCount || passed.length === current.exercises.length);
-      return { ...comparison, passed, progress };
+      return { state: "correct", datasets: counts, passed, progress };
     });
-    return outcome ? res.json({ actual, comparison: outcome }) : res.status(409).json({ error: changed });
+    return outcome ? res.json({ actual: sample.actual, comparison: outcome }) : res.status(409).json({ error: changed });
   } catch (error) {
     if (error instanceof SqlGraderUnavailable) return res.status(error.status).json({ error: error.message });
     throw error;

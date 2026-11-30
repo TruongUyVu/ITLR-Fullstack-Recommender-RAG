@@ -4,7 +4,7 @@ import type { PublishedSqlExercise, SqlComparisonData } from "./sql-exercise";
 const references = new Map<string, Promise<SqlComparisonData>>();
 
 export function sqlExerciseReference(
-  exercise: Pick<PublishedSqlExercise, "answer" | "version">, dataset: "sample" | "hidden", setup: string,
+  exercise: Pick<PublishedSqlExercise, "answer" | "version">, dataset: number, setup: string,
 ): Promise<SqlComparisonData> {
   const key = exercise.version + ":" + dataset;
   const cached = references.get(key);

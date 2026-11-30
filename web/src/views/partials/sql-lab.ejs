@@ -4,7 +4,7 @@
   <h3>Bài tập tự thực hành</h3>
   <p class="small sql-exercise-count" data-exercise-count aria-live="polite"><%= lab.choices.filter(choice => choice.passed).length %>/<%= lab.choices.length %> bài tập SQL đã đúng</p>
   <% if (lab.legacyCompletion) { %><p class="muted small" data-legacy-completion>Đã ghi nhận hoàn thành trước lần cập nhật.</p><% } %>
-  <p class="muted small">Tự gõ hoặc dán SQL. Kết quả hiển thị dùng dữ liệu mẫu. Bài tập đạt khi câu lệnh đúng trên cả dữ liệu mẫu và dữ liệu kiểm tra ẩn.</p>
+  <p class="muted small">Tự gõ hoặc dán SQL. Bài tập đạt khi câu lệnh đúng trên dữ liệu mẫu và tất cả bộ dữ liệu ẩn. Số bộ đã qua tính cả bộ mẫu.</p>
   <% if (lab.choices.length > 1) { %>
     <label for="sql-example-<%= lessonId %>">Chọn bài tập SQL</label>
     <select id="sql-example-<%= lessonId %>" class="sql-lab-example">
@@ -20,7 +20,7 @@
       <ol>
         <li>Đọc đề và xác định các cột hoặc dữ liệu cần có trong kết quả.</li>
         <li>Chọn bảng và cột liên quan. Xác định các bước nối bảng, lọc, nhóm hoặc cập nhật dựa trên yêu cầu.</li>
-        <li>Viết hoặc dán SQL bên dưới, rồi bấm <strong>Chạy SQL</strong> để xem kết quả và đối chiếu.</li>
+        <li>Viết hoặc dán SQL bên dưới, rồi bấm <strong>Chạy SQL</strong> để chấm. Nếu chưa đạt, mở <strong>Gợi ý</strong> để sửa.</li>
       </ol>
       <p class="sql-writing-text" data-exercise-guidance<% if (!selected.guidance) { %> hidden<% } %>><%= selected.guidance ?? "" %></p>
       <a href="#sql-editor-<%= lessonId %>">Tới ô viết SQL</a>
@@ -38,13 +38,12 @@
     <button class="btn-ghost xs" type="button" data-sql-save-retry hidden>Thử lưu lại</button>
   </div>
   <p class="sql-lab-status small" role="status"></p>
-  <section class="sql-lab-feedback" aria-label="Chi tiết đối chiếu" hidden></section>
   <section id="sql-hints-<%= lessonId %>" class="sql-lab-hints" aria-label="Gợi ý từ lần chạy gần nhất" aria-live="polite" hidden>
     <h4>Gợi ý từ lần chạy gần nhất</h4>
     <ol></ol>
   </section>
-  <div class="sql-lab-results">
-    <section aria-label="Kết quả của bạn"><h4>Kết quả của bạn</h4><div data-sql-output="run"><p class="muted small">Chưa chạy câu lệnh.</p></div></section>
+  <div class="sql-lab-results" hidden>
+    <section aria-label="Kết quả trên dữ liệu mẫu"><h4>Kết quả trên dữ liệu mẫu</h4><div data-sql-output="run"></div></section>
   </div>
   <% if (lab.demos.length) { %>
     <details class="sql-lab-guidance" data-sql-demos>

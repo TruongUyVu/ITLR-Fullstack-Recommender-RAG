@@ -1,3 +1,12 @@
+export function sqlDatasetHintSteps(authoredHints) {
+  return [
+    "Dùng bảng và cột trong đề để tính kết quả. Kiểm tra các giá trị hoặc danh sách bạn đã nhập cố định.",
+    ...authoredHints,
+    "Đọc lại đề và kiểm tra thứ tự cột, điều kiện lọc và cách nối các bảng.",
+    "Thử câu lệnh với trường hợp có nhiều bản ghi, thiếu bản ghi hoặc có giá trị NULL nếu đề bài cho phép.",
+  ].slice(0, 3);
+}
+
 const errorHints = {
   "42601": [
     "PostgreSQL chưa đọc được cú pháp của câu lệnh. Bắt đầu ở vị trí được báo lỗi.",

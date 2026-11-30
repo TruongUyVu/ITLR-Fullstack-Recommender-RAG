@@ -7,24 +7,25 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
   const addButton = panel.querySelector("[data-sql-add]");
   const listStatus = panel.querySelector("[data-sql-list-status]");
   const serialized = panel.querySelector('[name="sqlExercises"]');
+  const maxHidden = Number(panel.dataset.maxHiddenCases);
   const entries = new Map();
 
   function read(entry) {
     const id = entry.card.dataset.id;
     return { id: id === "" ? null : Number(id), ...Object.fromEntries(
       Object.entries(entry.fields).map(([key, input]) => [key, input.value.trim()]),
-    ) };
+    ), hiddenSetups: [...entry.cases.querySelectorAll("[data-sql-hidden-setup]")].map((input) => input.value.trim()) };
   }
 
   function referenceInput(entry) {
-    const { setup, hiddenSetup, answer } = read(entry);
-    return JSON.stringify({ setup, hiddenSetup, answer });
+    const { setup, hiddenSetups, answer } = read(entry);
+    return JSON.stringify({ setup, hiddenSetups, answer });
   }
 
   async function verify(entry) {
     const body = referenceInput(entry);
     entry.verify.disabled = true;
-    entry.status.textContent = "Đang chạy đáp án trên cả hai bộ dữ liệu…";
+    entry.status.textContent = "Đang chạy đáp án trên dữ liệu mẫu và tất cả bộ dữ liệu ẩn…";
     entry.output.hidden = true;
     entry.output.replaceChildren();
     try {
@@ -32,11 +33,13 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": form.querySelector('[name="_csrf"]').value },
         body,
-        signal: AbortSignal.timeout(32000),
+        signal: AbortSignal.timeout(95000),
       });
       const result = await response.json();
       if (referenceInput(entry) !== body) return;
-      entry.status.textContent = response.ok ? "Đáp án chạy được và cho kết quả khác nhau trên hai bộ dữ liệu." : result.error;
+      entry.status.textContent = response.ok
+        ? "Đáp án hợp lệ trên dữ liệu mẫu và " + result.hiddenCount + " bộ dữ liệu ẩn."
+        : result.error;
       if (result.actual) {
         entry.output.hidden = false;
         renderResults(entry.output, result.actual);
@@ -66,15 +69,42 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
       output: card.querySelector("[data-sql-author-output]"),
       verify: card.querySelector("[data-sql-verify]"),
       remove: card.querySelector("[data-sql-remove]"),
+      cases: card.querySelector("[data-sql-hidden-list]"),
     };
     entries.set(card, entry);
-    for (const key of ["setup", "hiddenSetup", "answer"]) {
-      entry.fields[key].addEventListener("input", () => {
-        entry.status.textContent = "";
-        entry.output.hidden = true;
-        entry.output.replaceChildren();
-      });
+    function resetVerification() {
+      entry.status.textContent = "";
+      entry.output.hidden = true;
+      entry.output.replaceChildren();
     }
+    for (const key of ["setup", "answer"]) entry.fields[key].addEventListener("input", resetVerification);
+    entry.cases.addEventListener("input", resetVerification);
+    const addCase = card.querySelector("[data-sql-hidden-add]");
+    const caseTemplate = card.querySelector("[data-sql-hidden-template]");
+    function labelCases() {
+      const cases = [...entry.cases.children];
+      for (const [index, item] of cases.entries()) {
+        item.querySelector("[data-sql-hidden-label]").textContent = "Bộ dữ liệu ẩn " + (index + 1);
+        item.querySelector("[data-sql-hidden-remove]").setAttribute("aria-label", "Gỡ bộ dữ liệu ẩn " + (index + 1));
+      }
+      addCase.disabled = cases.length >= maxHidden;
+    }
+    addCase.addEventListener("click", () => {
+      const item = caseTemplate.content.firstElementChild.cloneNode(true);
+      entry.cases.append(item);
+      labelCases();
+      resetVerification();
+      item.querySelector("textarea").focus();
+    });
+    entry.cases.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-sql-hidden-remove]");
+      if (!button) return;
+      button.closest("[data-sql-hidden-case]").remove();
+      labelCases();
+      resetVerification();
+      addCase.focus();
+    });
+    labelCases();
     entry.verify.addEventListener("click", () => void verify(entry));
     entry.remove.addEventListener("click", () => {
       entries.delete(card);

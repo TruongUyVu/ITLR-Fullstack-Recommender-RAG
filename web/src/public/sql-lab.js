@@ -1,67 +1,7 @@
-import { sqlHintSteps } from "./sql-lab-hints.mjs";
 const version = new URL(import.meta.url).search;
+const { sqlDatasetHintSteps } = await import("./sql-lab-hints.mjs" + version);
 const { element, renderResults, runSqlWorker } = await import("./sql-lab-ui.mjs" + version);
 const { createSqlHistory } = await import("./sql-lab-history.mjs" + version);
-
-function diffValue(value) {
-  if (value === null) return "NULL";
-  return value === "" || value === "NULL" ? JSON.stringify(value) : value;
-}
-
-function describeRow(table, index) {
-  return table.rows[index].map((value, column) => table.fields[column] + " = " + diffValue(value)).join(" · ");
-}
-
-function appendRowIssue(list, label, text) {
-  const item = element("li");
-  item.append(element("strong", label));
-  if (text) item.append(element("p", text));
-  list.append(item);
-}
-
-function renderComparison(feedback, { actual, comparison }) {
-  switch (comparison.state) {
-    case "correct": return "Đúng trên cả dữ liệu mẫu và dữ liệu kiểm tra ẩn.";
-    case "hidden-different": return "Đúng trên dữ liệu mẫu. Câu lệnh chưa đạt trên dữ liệu kiểm tra ẩn.";
-    case "sql-error": return "Chưa đúng. PostgreSQL báo lỗi trong câu lệnh của bạn.";
-    case "limit": return "Kết quả vượt giới hạn đối chiếu. Mỗi lần chạy hỗ trợ 10 bảng, 100 dòng và 30 cột mỗi bảng.";
-  }
-
-  feedback.hidden = false;
-  feedback.append(element("h4", "Chi tiết đối chiếu"));
-  for (const issue of comparison.issues) {
-    const number = issue.index + 1;
-    const actualTable = actual.tables[issue.index];
-    if (issue.kind === "missing-table") {
-      feedback.append(element("p", "Thiếu bảng " + number + "."));
-      continue;
-    }
-    if (issue.kind === "extra-table") {
-      feedback.append(element("p", "Thừa bảng " + number + " (" + actualTable.rowCount + " dòng trong kết quả của bạn)."));
-      continue;
-    }
-    if (issue.kind === "columns") {
-      feedback.append(element("p", "Bảng " + number + " có " + issue.actual + " cột. Đáp án có " + issue.expected + " cột."));
-      continue;
-    }
-    const section = element("div", undefined, "sql-lab-difference");
-    section.append(element("h5", "Bảng " + number + " · Thiếu " + issue.missing.length +
-      " · Thừa " + issue.extra.length + " · Khác " + issue.different.length));
-    const list = element("ul");
-    for (const row of issue.missing) appendRowIssue(list, "Thiếu dòng " + (row + 1) + " của đáp án");
-    for (const row of issue.extra) {
-      appendRowIssue(list, "Thừa dòng " + (row + 1) + " trong kết quả của bạn", describeRow(actualTable, row));
-    }
-    for (const change of issue.different) {
-      const columns = change.columns.map(column => actualTable.fields[column]);
-      appendRowIssue(list, "Khác ở dòng " + (change.actual + 1) + " trong kết quả của bạn",
-        (columns.length === 1 ? "Kiểm tra cột " : "Kiểm tra các cột ") + columns.join(", ") + ".");
-    }
-    if (list.childElementCount) section.append(list);
-    feedback.append(section);
-  }
-  return "Chưa đúng. Xem các điểm khác bên dưới.";
-}
 
 for (const lab of document.querySelectorAll(".sql-lab")) {
   const choices = JSON.parse(lab.dataset.choices);
@@ -75,11 +15,11 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
   const count = lab.querySelector("[data-exercise-count]");
   const legacy = lab.querySelector("[data-legacy-completion]");
   const status = lab.querySelector(".sql-lab-status");
-  const feedback = lab.querySelector(".sql-lab-feedback");
   const hintButton = lab.querySelector("[data-sql-hint]");
   const hints = lab.querySelector(".sql-lab-hints");
   const hintList = hints.querySelector("ol");
   const output = lab.querySelector('[data-sql-output="run"]');
+  const resultPanel = output.closest(".sql-lab-results");
   const runButton = lab.querySelector('[data-sql-action="run"]');
   const resetButton = lab.querySelector('[data-sql-action="reset"]');
   const demoLabels = new Map();
@@ -116,8 +56,7 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
   }
 
   function clearCheck() {
-    feedback.hidden = true;
-    feedback.replaceChildren();
+    resultPanel.hidden = true;
     delete status.dataset.check;
     status.textContent = "";
     hintSteps = [];
@@ -140,7 +79,7 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
   function resetResults() {
     clearCheck();
     updateExerciseText();
-    output.replaceChildren(element("p", "Chưa chạy câu lệnh.", "muted small"));
+    output.replaceChildren();
   }
 
   hintButton.addEventListener("click", () => {
@@ -183,24 +122,25 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify({ exerciseId: id, version, sql }),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(125000),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Chưa đối chiếu được bài tập SQL.");
-      renderResults(output, result.actual);
       const { comparison } = result;
+      const { passed: passedDatasets, total } = comparison.datasets;
       status.dataset.check = comparison.state;
-      status.textContent = renderComparison(feedback, result);
-      if (comparison.state !== "correct") {
-        hintSteps = comparison.state === "hidden-different"
-          ? ["Dùng bảng và cột trong đề để tính kết quả cho dữ liệu bất kỳ. Kiểm tra các giá trị hoặc danh sách bạn đã nhập cố định.", ...authoredHints].slice(0, 3)
-          : authoredHints.length ? authoredHints : sqlHintSteps({ ...result, sql });
-        hintButton.hidden = !hintSteps.length;
+      const summary = "Đã qua " + passedDatasets + "/" + total + " bộ dữ liệu.";
+      status.textContent = summary;
+      const passedAll = comparison.state === "correct";
+      activeAttempt = history.record({ action: "run", outcome: passedAll ? "correct" : "different",
+        sql, exampleIndex: id, feedback: summary });
+      if (!passedAll) {
+        hintSteps = sqlDatasetHintSteps(authoredHints);
+        hintButton.hidden = false;
+      } else {
+        renderResults(output, result.actual);
+        resultPanel.hidden = false;
       }
-      const detail = result.actual.error ? output.textContent
-        : comparison.state === "different" ? feedback.innerText : status.textContent;
-      const outcome = comparison.state === "hidden-different" ? "different" : comparison.state;
-      activeAttempt = history.record({ action: "run", outcome, sql, exampleIndex: id, feedback: detail.slice(0, 2800) });
 
       if (comparison.progress) {
         const { passed, progress } = comparison;
@@ -215,13 +155,12 @@ for (const lab of document.querySelectorAll(".sql-lab")) {
           detail: { lessonId: lab.dataset.lessonId, progress },
         }));
         status.textContent = correct.size === choices.length
-          ? "Đúng trên cả hai bộ dữ liệu. Đã hoàn thành bài học."
-          : "Đúng trên cả hai bộ dữ liệu. Còn " + (choices.length - correct.size) + " bài tự thực hành cần làm đúng.";
+          ? summary + " Đã hoàn thành bài học."
+          : summary + " Còn " + (choices.length - correct.size) + " bài tự thực hành cần làm đúng.";
       }
     } catch (error) {
-      renderResults(output, { error: error.message });
       history.record({ action: "run", outcome: "unavailable", sql, exampleIndex: id, feedback: error.message });
-      status.textContent = "Chưa chạy được câu lệnh. Hãy thử lại.";
+      status.textContent = error.message || "Chưa chạy được câu lệnh. Hãy thử lại.";
     } finally {
       output.removeAttribute("aria-busy");
       runButton.disabled = resetButton.disabled = editor.readOnly = false;

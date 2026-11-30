@@ -332,9 +332,9 @@ npm run migrate
 npm run seed:postgresql
 ```
 
-Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Mỗi bài tập phải đúng trên dữ liệu mẫu và dữ liệu kiểm tra ẩn. Học viên xem bảng kết quả và chi tiết sai khác trên dữ liệu mẫu, mở gợi ý từng bước hoặc nạp lại câu SQL từ lịch sử. Bài học hoàn thành sau khi tất cả bài tập bắt buộc đạt. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
+Đăng nhập rồi mở `/courses/-1`, hoặc tìm **PostgreSQL** trong Khám phá. Chọn **Bài tập tự thực hành**, tự gõ hoặc dán SQL rồi bấm **Chạy SQL**. Câu lệnh chỉ đạt khi đúng trên dữ liệu mẫu và tất cả bộ dữ liệu ẩn. Khi chưa đạt, học viên thấy số bộ đã qua trên tổng số bộ (gồm cả bộ mẫu) và có thể mở gợi ý. Khi đạt, hệ thống hiển thị kết quả trên dữ liệu mẫu. Bài học hoàn thành sau khi tất cả bài tập bắt buộc đạt. Phần **Ví dụ minh họa** có nút chạy riêng. Bản nháp và kết quả đã ghi nhận được giữ theo tài khoản.
 
-Khi tạo hoặc sửa bài SQL trong trang quản trị, nhập **Dữ liệu kiểm tra ẩn** có cùng cấu trúc với dữ liệu mẫu và làm thay đổi kết quả của câu SQL đáp án. Có thể lưu bản nháp rồi bổ sung dữ liệu sau. Máy chủ kiểm tra cả hai bộ khi xuất bản, và các bài PostgreSQL cài sẵn đã có bộ dữ liệu ẩn. Với bài tự tạo từ bản cũ, bổ sung bộ dữ liệu ẩn rồi xuất bản lại để mở các lượt chấm mới.
+Khi tạo hoặc sửa bài SQL trong trang quản trị, bấm **Thêm bộ dữ liệu ẩn** để nhập tối đa 5 bộ riêng cho mỗi bài tập. Mỗi bộ tự tạo các bảng mà đề bài yêu cầu. Khi xuất bản, cần ít nhất một bộ ẩn và ít nhất một bộ phải làm thay đổi kết quả của câu SQL đáp án so với dữ liệu mẫu. Máy chủ kiểm tra tất cả bộ dữ liệu. Mỗi bài PostgreSQL cài sẵn có 3 bộ ẩn. Bài tự tạo có một bộ từ phiên bản trước vẫn chấm được với bộ đã lưu và có thể bổ sung thêm trong trang quản trị.
 
 
 ---
