@@ -4,13 +4,16 @@ import { z } from "zod";
 import { query } from "../db/pool";
 import {
   AuthUser,
-  signToken,
+  signAccountToken,
+  findTokenAccount,
   setAuthCookie,
   clearAuthCookie,
   requireAuth,
 } from "../middleware/auth";
-import { PASSWORD_RE, PASSWORD_HINT, generatePassword } from "../services/password";
-import { sendNewPassword } from "../services/mailer";
+import { PASSWORD_RE, PASSWORD_HINT } from "../services/password";
+import { mailConfigured, sendPasswordReset } from "../services/mailer";
+import { env } from "../config/env";
+import { closeUserStreams } from "../services/realtime";
 import { authLimiter } from "../middleware/security";
 
 export const authRouter = Router();
@@ -30,7 +33,9 @@ const loginSchema = z.object({
 
 function safeNext(raw: unknown): string {
   const n = typeof raw === "string" ? raw : "";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard";
+  if (!n.startsWith("/") || !URL.canParse(n, "http://local.invalid")) return "/dashboard";
+  const target = new URL(n, "http://local.invalid");
+  return target.origin === "http://local.invalid" ? target.pathname + target.search + target.hash : "/dashboard";
 }
 
 authRouter.get("/register", (req, res) => {
@@ -51,11 +56,11 @@ authRouter.post("/register", authLimiter, async (req, res) => {
   try {
     const hash = await bcrypt.hash(password, 10);
     const rows = await query<AuthUser>(
-      "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, email, name, role",
+      "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'user') RETURNING id, email, name, role",
       [name, email, hash],
     );
     const user = rows[0];
-    setAuthCookie(res, signToken(user));
+    setAuthCookie(res, signAccountToken(user.id, hash, "session"));
     res.redirect("/dashboard");
   } catch (err: any) {
     const dup = err?.code === "23505";
@@ -68,7 +73,7 @@ authRouter.post("/register", authLimiter, async (req, res) => {
 });
 
 authRouter.get("/login", (req, res) => {
-  if (req.user) return res.redirect("/dashboard");
+  if (req.user) return res.redirect(safeNext(req.query.next));
   res.render("auth/login", {
     title: "Đăng nhập",
     errors: [],
@@ -105,54 +110,72 @@ authRouter.post("/login", authLimiter, async (req, res) => {
       next: req.body?.next || "",
     });
   }
-  setAuthCookie(res, signToken({ id: u.id, email: u.email, name: u.name, role: u.role }));
+  setAuthCookie(res, signAccountToken(u.id, u.password_hash, "session"));
   res.redirect(nextUrl);
 });
 
 authRouter.post("/logout", (req, res) => {
+  if (req.user) closeUserStreams(req.user.id);
   clearAuthCookie(res);
   res.redirect("/");
 });
 
+function forgotView() {
+  return { title: "Quên mật khẩu", error: "", done: false, resetAvailable: mailConfigured && !!env.appOrigin };
+}
+
 authRouter.get("/forgot", (req, res) => {
   if (req.user) return res.redirect("/account");
-  res.render("auth/forgot", {
-    title: "Quên mật khẩu",
-    error: "",
-    done: false,
-    devPassword: "",
-    email: "",
-  });
+  res.render("auth/forgot", forgotView());
 });
 
 authRouter.post("/forgot", authLimiter, async (req, res) => {
-  const email = String(req.body?.email || "").trim();
-  const view = (extra: object) =>
-    res.render("auth/forgot", {
-      title: "Quên mật khẩu",
-      error: "",
-      done: false,
-      devPassword: "",
-      email,
-      ...extra,
-    });
-
-  if (!/^\S+@\S+\.\S+$/.test(email)) return view({ error: "Email không hợp lệ." });
-
-  const rows = await query<{ id: number }>("SELECT id FROM users WHERE email = $1", [email]);
-  if (!rows.length) return view({ error: "Email này chưa được đăng ký." });
-
-  const newPass = generatePassword(10);
-  const hash = await bcrypt.hash(newPass, 10);
-  await query("UPDATE users SET password_hash = $1 WHERE id = $2", [hash, rows[0].id]);
-
-  let sent = false;
-  try {
-    sent = await sendNewPassword(email, newPass);
-  } catch {
-    sent = false;
+  const email = z.string().trim().email().max(254).safeParse(req.body?.email);
+  if (!email.success) return res.status(400).render("auth/forgot", { ...forgotView(), error: "Email không hợp lệ." });
+  if (!mailConfigured || !env.appOrigin) return res.render("auth/forgot", forgotView());
+  const [account] = await query<{ id: number; password_hash: string }>(
+    "SELECT id, password_hash FROM users WHERE email = $1", [email.data],
+  );
+  if (account) {
+    const link = new URL("/reset-password", env.appOrigin);
+    link.searchParams.set("token", signAccountToken(account.id, account.password_hash, "password-reset"));
+    try {
+      await sendPasswordReset(email.data, link.href);
+    } catch {
+      console.error("[mail] Không gửi được liên kết đặt lại mật khẩu.");
+    }
   }
-  view({ done: true, devPassword: !sent ? newPass : "" });
+  res.render("auth/forgot", { ...forgotView(), done: true });
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().max(2048), password: strongPassword, confirm: z.string(),
+}).refine((input) => input.password === input.confirm, "Xác nhận mật khẩu không khớp.");
+
+authRouter.get("/reset-password", async (req, res) => {
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  const account = await findTokenAccount(token, "password-reset");
+  res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
+  res.status(account ? 200 : 400).render("auth/reset", { title: "Đặt lại mật khẩu", done: false,
+    token: account ? token : "", error: account ? "" : "Liên kết không hợp lệ hoặc đã hết hạn." });
+});
+
+authRouter.post("/reset-password", authLimiter, async (req, res) => {
+  res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
+  const view = (token: string, error: string, done = false) => res.status(error ? 400 : 200)
+    .render("auth/reset", { title: "Đặt lại mật khẩu", token, error, done });
+  const token = typeof req.body?.token === "string" ? req.body.token : "";
+  const account = await findTokenAccount(token, "password-reset");
+  if (!account) return view("", "Liên kết không hợp lệ hoặc đã hết hạn.");
+  const input = resetPasswordSchema.safeParse(req.body);
+  if (!input.success) return view(token, input.error.issues.map((issue) => issue.message).join(" · "));
+  const hash = await bcrypt.hash(input.data.password, 10);
+  const rows = await query("UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id",
+    [hash, account.id, account.password_hash]);
+  if (!rows.length) return view("", "Liên kết đã được sử dụng.");
+  closeUserStreams(account.id);
+  if (req.user?.id === account.id) clearAuthCookie(res);
+  return view("", "", true);
 });
 
 async function hasAvatar(userId: number): Promise<boolean> {
@@ -199,6 +222,10 @@ authRouter.post("/account/password", requireAuth, async (req, res) => {
     return view({ error: "Mật khẩu hiện tại không đúng." });
   }
   const hash = await bcrypt.hash(parsed.data.password, 10);
-  await query("UPDATE users SET password_hash = $1 WHERE id = $2", [hash, req.user!.id]);
+  const changed = await query("UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id",
+    [hash, req.user!.id, rows[0].password_hash]);
+  if (!changed.length) return view({ error: "Mật khẩu đã thay đổi. Hãy đăng nhập lại." });
+  closeUserStreams(req.user!.id);
+  setAuthCookie(res, signAccountToken(req.user!.id, hash, "session"));
   view({ ok: true });
 });

@@ -22,7 +22,7 @@ RUN npm run build \
 # ── Image runtime gọn ──────────────────────────────────────────────────────────
 FROM node:20-bookworm-slim AS runtime
 # KHÔNG bake NODE_ENV=production: khi =production, app bắt buộc JWT_SECRET >=32 ký tự,
-# cấm ADMIN_PASSCODE="1", và đặt cookie secure (cần HTTPS). Để compose/.env bật khi
+# và đặt cookie secure (cần HTTPS). Để compose/.env bật khi
 # chạy sau HTTPS/reverse-proxy — mặc định chạy HTTP localhost vẫn đăng nhập được.
 WORKDIR /app
 # Chỉ cài dependencies production (bỏ tsx/typescript/@types) -> image nhỏ hơn nhiều.

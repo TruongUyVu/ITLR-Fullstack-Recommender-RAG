@@ -6,7 +6,7 @@ import { pool, query } from "../db/pool";
 import { withCourseProgress, setLessonCompletion, recomputeProgress } from "../services/lesson-progress";
 import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlLabRouter } from "./sql-lab.routes";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireAdmin } from "../middleware/auth";
 import { recommender } from "../services/recommender";
 import { renderMd, googleRefs } from "../services/markdown";
 import { extractText, appendCatalogRow } from "../services/dataset";
@@ -17,7 +17,9 @@ import { visibleCourseRecommendations } from "../services/course-catalog";
 export const apiRouter = Router();
 apiRouter.use(sqlLabRouter);
 
-apiRouter.get("/realtime", requireAuth, async (req, res) => {
+apiRouter.use(["/posts", "/media/post"], requireAdmin);
+
+apiRouter.get("/realtime", requireAdmin, async (req, res) => {
   res.status(200).set({
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
@@ -166,7 +168,7 @@ const upload = multer({
   fileFilter: (_req, file, cb) => cb(null, ALLOWED.has(extOf(file.originalname))),
 });
 
-apiRouter.post("/courses/:id/attachments", requireAuth, upload.single("file"), async (req, res) => {
+apiRouter.post("/courses/:id/attachments", requireAdmin, upload.single("file"), async (req, res) => {
   const courseId = parseInt(req.params.id, 10);
   if (Number.isNaN(courseId)) return res.status(400).json({ error: "Khóa học không hợp lệ." });
   if (!req.file) return res.status(400).json({ error: "Chỉ nhận file PDF, DOCX, XLS/XLSX (≤ 10MB)." });
@@ -176,13 +178,11 @@ apiRouter.post("/courses/:id/attachments", requireAuth, upload.single("file"), a
 
   const original = utf8name(req.file.originalname);
   const text = await extractText(req.file.buffer, extOf(original));
-  const approved = req.user!.role === "admin";
   const rows = await query(
     `INSERT INTO attachments (course_id, user_id, filename, mime, size, data, extracted_text, approved)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, filename, mime, size, created_at`,
-    [courseId, req.user!.id, original, req.file.mimetype, req.file.size, req.file.buffer, text || null, approved]
+       VALUES ($1,$2,$3,$4,$5,$6,$7,true) RETURNING id, filename, mime, size, created_at`,
+    [courseId, req.user!.id, original, req.file.mimetype, req.file.size, req.file.buffer, text || null]
   );
-  if (!approved) return res.json({ ok: true, pending: true });
   appendCatalogRow({
     title: original, description: text || original, type: "Tài liệu",
     category: "Tài liệu cộng đồng", instructor: req.user!.name, platform: `Khóa học #${courseId}`,
@@ -190,14 +190,12 @@ apiRouter.post("/courses/:id/attachments", requireAuth, upload.single("file"), a
   res.json({ ok: true, attachment: rows[0] });
 });
 
-apiRouter.delete("/attachments/:id", requireAuth, async (req, res) => {
+apiRouter.delete("/attachments/:id", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(400).json({ error: "ID không hợp lệ." });
   const rows = await query<{ user_id: number }>("SELECT user_id FROM attachments WHERE id = $1", [id]);
   const a = rows[0];
   if (!a) return res.status(404).json({ error: "Không tìm thấy file." });
-  if (a.user_id !== req.user!.id && req.user!.role !== "admin")
-    return res.status(403).json({ error: "Không có quyền xóa file này." });
   await query("DELETE FROM attachments WHERE id = $1", [id]);
   res.json({ ok: true });
 });
@@ -207,7 +205,7 @@ apiRouter.get("/download/:id", requireAuth, async (req, res) => {
   if (Number.isNaN(id)) return res.status(404).send("Not found");
   const rows = await query<{ filename: string; mime: string | null; data: Buffer }>(
     `SELECT a.filename, a.mime, a.data FROM attachments a JOIN courses c ON c.item_id = a.course_id
-      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
+      WHERE a.id = $1 AND a.approved AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).send("Not found");
@@ -221,7 +219,7 @@ apiRouter.get("/attachment/:id/inline", requireAuth, async (req, res) => {
   if (Number.isNaN(id)) return res.status(404).send("Not found");
   const rows = await query<{ filename: string; mime: string | null; data: Buffer }>(
     `SELECT a.filename, a.mime, a.data FROM attachments a JOIN courses c ON c.item_id = a.course_id
-      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
+      WHERE a.id = $1 AND a.approved AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).send("Not found");
@@ -235,7 +233,7 @@ apiRouter.get("/attachment/:id/text", requireAuth, async (req, res) => {
   if (Number.isNaN(id)) return res.status(404).json({ error: "Not found" });
   const rows = await query<{ extracted_text: string | null; filename: string }>(
     `SELECT a.extracted_text, a.filename FROM attachments a JOIN courses c ON c.item_id = a.course_id
-      WHERE a.id = $1 AND c.publication_state = 'published'`, [id]
+      WHERE a.id = $1 AND a.approved AND c.publication_state = 'published'`, [id]
   );
   const a = rows[0];
   if (!a) return res.status(404).json({ error: "Not found" });
@@ -383,13 +381,11 @@ apiRouter.delete("/posts/:id", requireAuth, async (req, res) => {
   const rows = await query<{ user_id: number }>("SELECT user_id FROM posts WHERE id = $1", [id]);
   const p = rows[0];
   if (!p) return res.status(404).json({ error: "Không tìm thấy bài viết." });
-  if (p.user_id !== req.user!.id && req.user!.role !== "admin")
-    return res.status(403).json({ error: "Không có quyền xóa bài này." });
   await query("DELETE FROM posts WHERE id = $1", [id]);
   res.json({ ok: true });
 });
 
-apiRouter.post("/courses/:id/lessons", requireAuth, async (req, res) => {
+apiRouter.post("/courses/:id/lessons", requireAdmin, async (req, res) => {
   const courseId = parseInt(req.params.id, 10);
   const { parseYouTubeId } = await import("../services/social");
   const ytId = parseYouTubeId(String(req.body?.url || ""));
@@ -397,12 +393,10 @@ apiRouter.post("/courses/:id/lessons", requireAuth, async (req, res) => {
   if (Number.isNaN(courseId) || !ytId) return res.status(400).json({ error: "Link YouTube không hợp lệ." });
   const exists = await query("SELECT 1 FROM courses WHERE item_id = $1 AND publication_state = 'published'", [courseId]);
   if (!exists.length) return res.status(404).json({ error: "Khóa học không tồn tại." });
-  const approved = req.user!.role === "admin";
   const rows = await query<{ id: number }>(
-    "INSERT INTO lessons (course_id, title, youtube_id, added_by, approved) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [courseId, title, ytId, req.user!.id, approved]
+    "INSERT INTO lessons (course_id, title, youtube_id, added_by, approved) VALUES ($1,$2,$3,$4,true) RETURNING id",
+    [courseId, title, ytId, req.user!.id]
   );
-  if (!approved) return res.json({ ok: true, pending: true });
   res.json({ ok: true, lesson: { id: rows[0].id, title, youtube_id: ytId, done: false } });
 });
 
@@ -482,7 +476,7 @@ apiRouter.put("/lessons/:id/sql-draft", requireAuth, async (req, res) => {
   res.json({ revision: result.revision, progress: result.progress });
 });
 
-apiRouter.delete("/lessons/:id", requireAuth, async (req, res) => {
+apiRouter.delete("/lessons/:id", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(400).json({ error: "ID không hợp lệ." });
   const rows = await query<{ course_id: number; added_by: number | null }>(
@@ -491,8 +485,6 @@ apiRouter.delete("/lessons/:id", requireAuth, async (req, res) => {
   );
   const l = rows[0];
   if (!l) return res.status(404).json({ error: "Không tìm thấy." });
-  if (l.added_by !== req.user!.id && req.user!.role !== "admin")
-    return res.status(403).json({ error: "Không có quyền xóa bài học này." });
   const p = await withCourseProgress(req.user!.id, l.course_id, async (client) => {
     await client.query("DELETE FROM lessons WHERE id = $1", [id]);
     return recomputeProgress(client, req.user!.id, l.course_id);

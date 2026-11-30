@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { query } from "../db/pool";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireAdmin } from "../middleware/auth";
 import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
@@ -253,12 +253,12 @@ pagesRouter.get("/dashboard", requireAuth, async (req, res) => {
   res.render("dashboard", { title: "Học tập của tôi", ...study });
 });
 
-pagesRouter.get("/blog", requireAuth, async (req, res) => {
+pagesRouter.get("/blog", requireAdmin, async (req, res) => {
   const posts = await fetchPosts(req.user!.id);
   res.render("blog", { title: "Cộng đồng IT", posts });
 });
 
-pagesRouter.get("/blog/:id", requireAuth, async (req, res) => {
+pagesRouter.get("/blog/:id", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id))
     return res.status(404).render("error", { title: "404", message: "Bài viết không hợp lệ." });

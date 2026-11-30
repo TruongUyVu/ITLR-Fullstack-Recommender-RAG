@@ -7,7 +7,7 @@
 
   var RT = (function () {
     var uid = parseInt(document.body.getAttribute("data-user-id") || "", 10);
-    if (!uid || !window.EventSource) return { uid: 0, on: function () {} };
+    if (!uid || !window.EventSource || !document.body.hasAttribute("data-admin-realtime")) return { uid: 0, on: function () {} };
     var es = new EventSource("/api/realtime");
     window.addEventListener("pagehide", function () { try { es.close(); } catch (_) {} });
     return {

@@ -1,12 +1,10 @@
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
-import jwt from "jsonwebtoken";
 import multer from "multer";
 import { z } from "zod";
 import { pool, query } from "../db/pool";
-import { env } from "../config/env";
-import { requireAdminAccess, ADM_VER } from "../middleware/auth";
-import { authLimiter } from "../middleware/security";
+import { clearAuthCookie, requireAdmin } from "../middleware/auth";
+import { closeUserStreams } from "../services/realtime";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
@@ -86,32 +84,19 @@ function adminDestination(value: unknown) {
 
 adminRouter.get("/login", (req, res) => {
   const next = adminDestination(req.query.next);
-  if (res.locals.isAdmin) return res.redirect(next);
-  res.render("admin-login", { title: "Admin", error: "", next });
+  res.redirect(req.user ? next : "/login?next=" + encodeURIComponent(next));
 });
 
-adminRouter.post("/login", authLimiter, (req, res) => {
-  const next = adminDestination(req.body?.next);
-  if (String(req.body?.passcode || "") !== env.adminPasscode) {
-    return res.status(401).render("admin-login", { title: "Admin", error: "Sai passcode.", next });
-  }
-  const token = jwt.sign({ adm: true, v: ADM_VER }, env.jwtSecret, { expiresIn: "1d" });
-  res.cookie("adm", token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: env.isProd,
-    maxAge: 24 * 60 * 60 * 1000,
-  });
-  res.redirect(next);
+adminRouter.use(requireAdmin);
+
+adminRouter.post("/logout", (req, res) => {
+  closeUserStreams(req.user!.id);
+  clearAuthCookie(res);
+  res.redirect("/login");
 });
 
-adminRouter.post("/logout", (_req, res) => {
-  res.clearCookie("adm");
-  res.redirect("/");
-});
-
-adminRouter.get("/", requireAdminAccess, async (_req, res) => {
-  const [[stats], files, users, posts] = await Promise.all([
+adminRouter.get("/", async (_req, res) => {
+  const [[stats], files, posts] = await Promise.all([
     query<AdminStats>(`SELECT
         (SELECT count(*) FROM users)::int          AS users,
         (SELECT count(*) FROM courses)::int        AS courses,
@@ -135,17 +120,16 @@ adminRouter.get("/", requireAdminAccess, async (_req, res) => {
          FROM posts p JOIN users u ON u.id = p.user_id WHERE p.doc_data IS NOT NULL
        ORDER BY created_at DESC`,
     ),
-    query<AdminUserRow>("SELECT id, name, email, role, created_at FROM users ORDER BY id"),
     query<AdminPostRow>(
       `SELECT p.id, u.name AS author, left(p.content, 60) AS content, p.created_at,
               (p.image_data IS NOT NULL) AS img, p.doc_original AS doc
          FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.id DESC`,
     ),
   ]);
-  res.render("admin", { title: "Quản trị", stats, files, users, posts });
+  res.render("admin", { title: "Quản trị", stats, files, posts });
 });
 
-adminRouter.get("/file/:kind/:id/download", requireAdminAccess, async (req, res) => {
+adminRouter.get("/file/:kind/:id/download", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const kind = req.params.kind;
   if (Number.isNaN(id)) return res.status(404).send("Not found");
@@ -178,7 +162,7 @@ adminRouter.get("/file/:kind/:id/download", requireAdminAccess, async (req, res)
   res.send(row.data);
 });
 
-adminRouter.post("/file/:kind/:id/delete", requireAdminAccess, async (req, res) => {
+adminRouter.post("/file/:kind/:id/delete", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const kind = req.params.kind;
   if (!Number.isNaN(id)) {
@@ -193,23 +177,53 @@ adminRouter.post("/file/:kind/:id/delete", requireAdminAccess, async (req, res) 
   res.redirect("/admin");
 });
 
-adminRouter.post("/user/:id/role", requireAdminAccess, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isNaN(id))
-    await query(
-      "UPDATE users SET role = CASE WHEN role='admin' THEN 'user' ELSE 'admin' END WHERE id=$1",
-      [id],
-    );
-  res.redirect("/admin");
+const accountId = z.coerce.number().int().positive().max(2147483647);
+const accountRole = z.enum(["admin", "user"]);
+
+adminRouter.get("/users", async (req, res) => {
+  const users = await query<AdminUserRow>("SELECT id, name, email, role, created_at FROM users ORDER BY id");
+  const notice = req.query.notice === "role" ? "Đã cập nhật vai trò tài khoản." :
+    req.query.notice === "deleted" ? "Đã xóa tài khoản." : "";
+  res.set("Cache-Control", "no-store").render("admin-users", { title: "Quản trị tài khoản", users, notice });
 });
 
-adminRouter.post("/user/:id/delete", requireAdminAccess, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isNaN(id)) await query("DELETE FROM users WHERE id=$1", [id]);
-  res.redirect("/admin");
-});
+async function changeAccount(req: Request, res: Response, remove: boolean) {
+  const id = accountId.safeParse(req.params.id);
+  const role = accountRole.safeParse(req.body?.role);
+  const fail = (status: number, message: string) => res.status(status).render("error", { title: "Quản trị tài khoản", message });
+  if (!id.success || (!remove && !role.success)) return fail(400, "Thông tin tài khoản không hợp lệ.");
+  if (id.data === req.user!.id) return fail(409, "Anh/chị không thể tự đổi vai trò hoặc xóa tài khoản đang dùng.");
 
-adminRouter.post("/post/:id/delete", requireAdminAccess, async (req, res) => {
+  const client = await pool.connect();
+  let changed: boolean;
+  try {
+    await client.query("BEGIN");
+    // Serialize changes and recheck the acting admin before updating another account.
+    await client.query("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE");
+    const actor = await client.query("SELECT 1 FROM users WHERE id = $1 AND role = 'admin'", [req.user!.id]);
+    if (!actor.rowCount) {
+      await client.query("ROLLBACK");
+      return fail(403, "Tài khoản không còn quyền quản trị.");
+    }
+    const result = remove ? await client.query("DELETE FROM users WHERE id = $1", [id.data]) :
+      await client.query("UPDATE users SET role = $2 WHERE id = $1", [id.data, role.data]);
+    changed = !!result.rowCount;
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  if (!changed) return fail(404, "Không tìm thấy tài khoản.");
+  closeUserStreams(id.data);
+  res.redirect(303, "/admin/users?notice=" + (remove ? "deleted" : "role"));
+}
+
+adminRouter.post("/user/:id/role", (req, res) => changeAccount(req, res, false));
+adminRouter.post("/user/:id/delete", (req, res) => changeAccount(req, res, true));
+
+adminRouter.post("/post/:id/delete", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isNaN(id)) await query("DELETE FROM posts WHERE id=$1", [id]);
   res.redirect("/admin");
@@ -278,10 +292,10 @@ async function renderCatalog(
     total,
   });
 }
-adminRouter.get("/courses", requireAdminAccess, (req, res) => renderCatalog(req, res, "course"));
-adminRouter.get("/docs", requireAdminAccess, (req, res) => renderCatalog(req, res, "doc"));
+adminRouter.get("/courses", (req, res) => renderCatalog(req, res, "course"));
+adminRouter.get("/docs", (req, res) => renderCatalog(req, res, "doc"));
 
-adminRouter.get("/courses/new", requireAdminAccess, (_req, res) => {
+adminRouter.get("/courses/new", (_req, res) => {
   renderCourseEditor(res, null);
 });
 
@@ -311,7 +325,7 @@ function renderCourseEditor(
   });
 }
 
-adminRouter.post("/courses", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses", async (req, res) => {
   const intent = editorIntent(req);
   const values = readCourseForm(req);
   const publish = intent === "publish";
@@ -352,13 +366,13 @@ async function findCatalogItem(id: number, kind: "course" | "doc") {
   return item || null;
 }
 
-adminRouter.get("/courses/:id/edit", requireAdminAccess, async (req, res) => {
+adminRouter.get("/courses/:id/edit", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   renderCourseEditor(res, course.item_id, course.draft_content ?? course, "", course.publication_state);
 });
 
-adminRouter.post("/courses/:id/edit", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/edit", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const values = readCourseForm(req);
@@ -386,7 +400,7 @@ adminRouter.post("/courses/:id/edit", requireAdminAccess, async (req, res) => {
   res.redirect(303, url + (intent === "preview" ? "/preview" : publish ? "?courseSaved=1" : "?courseDraft=1"));
 });
 
-adminRouter.post("/courses/:id/hide", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/hide", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   await query(
@@ -439,8 +453,8 @@ async function renderManage(
       req.query.lessonHidden === "1" ? "Đã ẩn bài học. Tiến độ đã lưu được giữ lại." : "",
   });
 }
-adminRouter.get("/courses/:id", requireAdminAccess, (req, res) => renderManage(req, res, "course"));
-adminRouter.get("/docs/:id", requireAdminAccess, (req, res) => renderManage(req, res, "doc"));
+adminRouter.get("/courses/:id", (req, res) => renderManage(req, res, "course"));
+adminRouter.get("/docs/:id", (req, res) => renderManage(req, res, "doc"));
 
 function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson) {
   const published = current?.sql_exercise ?? [];
@@ -470,7 +484,7 @@ function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson)
   return { values, error: "", lesson: { title, markdown: hasReading ? markdown : null, ytId, exercises: prepared.exercises } };
 }
 
-adminRouter.post("/courses/:id/lessons", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/lessons", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const intent = editorIntent(req);
@@ -527,14 +541,14 @@ function editableLesson(lesson: ManagedLesson) {
   };
 }
 
-adminRouter.get("/courses/:id/lessons/:lessonId/edit", requireAdminAccess, async (req, res) => {
+adminRouter.get("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (!item) return;
   const { course, lesson } = item;
   res.render("admin-lesson-edit", { title: "Sửa bài học", course, lesson, error: "", values: editableLesson(lesson) });
 });
 
-adminRouter.post("/courses/:id/lessons/:lessonId/edit", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (!item) return;
   const { course, lesson } = item;
@@ -617,7 +631,7 @@ function renderContentPreview(
   });
 }
 
-adminRouter.get("/courses/:id/preview", requireAdminAccess, async (req, res) => {
+adminRouter.get("/courses/:id/preview", async (req, res) => {
   const course = await findCatalogItem(Number(req.params.id), "course");
   if (!course) return res.status(404).render("error", { title: "404", message: "Không tìm thấy khóa học." });
   const lessons = await query<ManagedLesson>(
@@ -628,12 +642,12 @@ adminRouter.get("/courses/:id/preview", requireAdminAccess, async (req, res) => 
   renderContentPreview(res, course, lessons);
 });
 
-adminRouter.get("/courses/:id/lessons/:lessonId/preview", requireAdminAccess, async (req, res) => {
+adminRouter.get("/courses/:id/lessons/:lessonId/preview", async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (item) renderContentPreview(res, item.course, [item.lesson], true);
 });
 
-adminRouter.post("/courses/:id/lessons/:lessonId/hide", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/lessons/:lessonId/hide", async (req, res) => {
   const item = await findManagedLesson(req, res);
   if (!item) return;
   await query(
@@ -653,7 +667,7 @@ const lessonOrderSchema = z.object({
     new Set(order).size === order.length && order.every((id) => original.has(id));
 });
 
-adminRouter.post("/courses/:id/lessons/order", requireAdminAccess, async (req, res) => {
+adminRouter.post("/courses/:id/lessons/order", async (req, res) => {
   const input = lessonOrderSchema.safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Danh sách sắp xếp không hợp lệ." });
   const course = await findCatalogItem(Number(req.params.id), "course");
@@ -692,7 +706,6 @@ adminRouter.post("/courses/:id/lessons/order", requireAdminAccess, async (req, r
 
 adminRouter.post(
   "/docs/:id/attachments",
-  requireAdminAccess,
   adminUpload.single("file"),
   async (req, res) => {
     const id = parseInt(req.params.id, 10);
@@ -717,7 +730,7 @@ adminRouter.post(
   },
 );
 
-adminRouter.get("/pending", requireAdminAccess, async (_req, res) => {
+adminRouter.get("/pending", async (_req, res) => {
   const [lessons, attachments] = await Promise.all([
     query(`SELECT l.id, l.title, l.youtube_id, l.course_id, c.title AS course_title, u.email AS uploader
              FROM lessons l JOIN courses c ON c.item_id = l.course_id LEFT JOIN users u ON u.id = l.added_by
@@ -729,19 +742,19 @@ adminRouter.get("/pending", requireAdminAccess, async (_req, res) => {
   res.render("admin-pending", { title: "Chờ duyệt", lessons, attachments });
 });
 
-adminRouter.post("/lessons/:id/approve", requireAdminAccess, async (req, res) => {
+adminRouter.post("/lessons/:id/approve", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isNaN(id)) await query(
     "UPDATE lessons SET approved = true WHERE id = $1 AND publication_state = 'published'", [id],
   );
   res.redirect(backTo(req, "/admin/pending"));
 });
-adminRouter.post("/lessons/:id/delete", requireAdminAccess, async (req, res) => {
+adminRouter.post("/lessons/:id/delete", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isNaN(id)) await query("DELETE FROM lessons WHERE id = $1", [id]);
   res.redirect(backTo(req, "/admin/pending"));
 });
-adminRouter.post("/attachments/:id/approve", requireAdminAccess, async (req, res) => {
+adminRouter.post("/attachments/:id/approve", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isNaN(id)) {
     const r = await query<{ filename: string; course_id: number; extracted_text: string | null }>(
@@ -760,7 +773,7 @@ adminRouter.post("/attachments/:id/approve", requireAdminAccess, async (req, res
   }
   res.redirect(backTo(req, "/admin/pending"));
 });
-adminRouter.post("/attachments/:id/delete", requireAdminAccess, async (req, res) => {
+adminRouter.post("/attachments/:id/delete", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isNaN(id)) await query("DELETE FROM attachments WHERE id = $1", [id]);
   res.redirect(backTo(req, "/admin/pending"));

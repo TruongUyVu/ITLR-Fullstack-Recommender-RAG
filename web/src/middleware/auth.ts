@@ -1,6 +1,8 @@
+import { createHmac } from "node:crypto";
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
+import { query } from "../db/pool";
 
 export interface AuthUser {
   id: number;
@@ -10,7 +12,6 @@ export interface AuthUser {
 }
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       user?: AuthUser;
@@ -18,10 +19,33 @@ declare global {
   }
 }
 
+type TokenPurpose = "session" | "password-reset";
 const COOKIE = "token";
 
-export function signToken(user: AuthUser): string {
-  return jwt.sign(user, env.jwtSecret, { expiresIn: "7d" });
+function accountVersion(passwordHash: string, purpose: TokenPurpose): string {
+  return createHmac("sha256", env.jwtSecret).update(purpose + ":" + passwordHash).digest("base64url");
+}
+
+export function signAccountToken(id: number, passwordHash: string, purpose: TokenPurpose): string {
+  return jwt.sign({ id, version: accountVersion(passwordHash, purpose), purpose }, env.jwtSecret, {
+    algorithm: "HS256",
+    expiresIn: purpose === "session" ? "7d" : "20m",
+  });
+}
+
+export async function findTokenAccount(token: unknown, purpose: TokenPurpose) {
+  if (typeof token !== "string" || !token || token.length > 2048) return undefined;
+  let claims: string | jwt.JwtPayload;
+  try {
+    claims = jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
+  } catch {
+    return undefined;
+  }
+  if (typeof claims === "string" || claims.purpose !== purpose || !Number.isInteger(claims.id)) return undefined;
+  const [account] = await query<AuthUser & { password_hash: string }>(
+    "SELECT id, email, name, role, password_hash FROM users WHERE id = $1", [claims.id],
+  );
+  return account && claims.version === accountVersion(account.password_hash, purpose) ? account : undefined;
 }
 
 export function setAuthCookie(res: Response, token: string): void {
@@ -34,59 +58,37 @@ export function setAuthCookie(res: Response, token: string): void {
 }
 
 export function clearAuthCookie(res: Response): void {
-  res.clearCookie(COOKIE);
+  res.clearCookie(COOKIE, { httpOnly: true, sameSite: "lax", secure: env.isProd });
 }
 
-export function loadUser(req: Request, res: Response, next: NextFunction): void {
-  const token = req.cookies?.[COOKIE];
-  if (token) {
-    try {
-      const payload = jwt.verify(token, env.jwtSecret) as AuthUser & { iat?: number; exp?: number };
-      req.user = { id: payload.id, email: payload.email, name: payload.name, role: payload.role };
-    } catch {}
+export async function loadUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const account = await findTokenAccount(req.cookies?.[COOKIE], "session");
+  if (account) {
+    const { id, email, name, role } = account;
+    req.user = { id, email, name, role };
   }
   res.locals.user = req.user || null;
   res.locals.path = req.path;
-  res.locals.isAdmin = hasAdminAccess(req);
+  res.locals.isAdmin = req.user?.role === "admin";
   next();
-}
-
-export const ADM_VER = 2;
-
-export function hasAdminAccess(req: Request): boolean {
-  const c = req.cookies?.adm;
-  if (c) {
-    try {
-      const p = jwt.verify(c, env.jwtSecret) as { adm?: boolean; v?: number };
-      return p.adm === true && p.v === ADM_VER;
-    } catch {}
-  }
-  return false;
-}
-
-export function requireAdminAccess(req: Request, res: Response, next: NextFunction): void {
-  if (hasAdminAccess(req)) return next();
-  res.redirect("/admin/login");
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-  if (!req.user) {
-    res.redirect("/login?next=" + encodeURIComponent(req.originalUrl));
+  if (req.user) return next();
+  if (req.originalUrl.startsWith("/api/")) {
+    res.status(401).json({ error: "Cần đăng nhập." });
     return;
   }
-  next();
+  res.redirect("/login?next=" + encodeURIComponent(req.originalUrl));
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (!req.user) {
-    res.redirect("/login");
+  if (req.user?.role === "admin") return next();
+  if (!req.user) return requireAuth(req, res, next);
+  const message = "Chức năng này dành cho tài khoản quản trị.";
+  if (req.originalUrl.startsWith("/api/")) {
+    res.status(403).json({ error: message });
     return;
   }
-  if (req.user.role !== "admin") {
-    res
-      .status(403)
-      .render("error", { title: "403", message: "Bạn không có quyền truy cập trang này." });
-    return;
-  }
-  next();
+  res.status(403).render("error", { title: "403", message });
 }

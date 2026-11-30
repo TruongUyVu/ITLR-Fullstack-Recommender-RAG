@@ -43,7 +43,7 @@ app.use(loadUser);
 
 app.use(csrfProtection);
 
-const PUBLIC_PATHS = new Set(["/login", "/register", "/logout", "/forgot"]);
+const PUBLIC_PATHS = new Set(["/login", "/register", "/logout", "/forgot", "/reset-password"]);
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.user || PUBLIC_PATHS.has(req.path) || req.path.startsWith("/admin")) return next();
   if (req.path.startsWith("/api/")) {

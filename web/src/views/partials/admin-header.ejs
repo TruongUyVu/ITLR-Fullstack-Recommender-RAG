@@ -14,12 +14,13 @@
   <a class="admin-brand learning-brand" href="/admin"><span class="learning-brandmark" aria-hidden="true">&lt;/&gt;</span> Quản trị</a>
   <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
     <a href="/admin"<% if (path === "/admin" || path === "/admin/") { %> aria-current="page"<% } %>>Tổng quan</a>
+    <a href="/admin/users"<% if (path === "/admin/users") { %> aria-current="page"<% } %>>Tài khoản</a>
     <a href="/admin/courses"<% if (path.startsWith("/admin/courses")) { %> aria-current="location"<% } %>>Khóa học</a>
     <a href="/admin/docs"<% if (path.startsWith("/admin/docs")) { %> aria-current="location"<% } %>>Tài liệu</a>
     <a href="/admin/pending"<% if (path === "/admin/pending") { %> aria-current="page"<% } %>>Chờ duyệt</a>
     <form action="/admin/logout" method="post" class="inline" style="margin-left:auto">
       <%- include('csrf') %>
-      <button class="btn-ghost xs">Thoát quản trị</button>
+      <button class="btn-ghost xs">Đăng xuất</button>
     </form>
   <% } %>
 </nav>

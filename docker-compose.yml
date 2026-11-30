@@ -79,7 +79,7 @@ services:
       RECOMMENDER_URL: http://recommender:8000
       JWT_SECRET: ${JWT_SECRET:-doi-thanh-chuoi-bi-mat-that-dai}
       ITEMS_CSV: /data/it_learning_items_real_vi.csv   # DỮ LIỆU THẬT (đã dịch tiếng Việt): seed 4.088 khóa, khớp recommender
-      ADMIN_PASSCODE: ${ADMIN_PASSCODE:-1}  # passcode vào trang /admin
+      APP_ORIGIN: ${APP_ORIGIN:-}
       # Email quên mật khẩu (tùy chọn): App Password Gmail
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}

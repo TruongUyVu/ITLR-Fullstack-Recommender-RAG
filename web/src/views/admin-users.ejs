@@ -1,0 +1,49 @@
+<%- include('partials/admin-header') %>
+
+<h1 class="page-title">Quản trị tài khoản</h1>
+<% if (notice) { %><p class="ok-box" role="status"><%= notice %></p><% } %>
+
+<% for (const group of [
+  { role: 'admin', title: 'Quản trị viên', description: 'Quản lý tài khoản, khóa học, bài tập và dữ liệu quản trị.' },
+  { role: 'user', title: 'Sinh viên', description: 'Học, làm bài tập và theo dõi tiến độ cá nhân.' }
+]) {
+  const accounts = users.filter(account => account.role === group.role);
+%>
+  <section aria-labelledby="accounts-<%= group.role %>">
+    <h2 class="section-title" id="accounts-<%= group.role %>"><%= group.title %> (<%= accounts.length %>)</h2>
+    <p class="muted"><%= group.description %></p>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Tên</th><th scope="col">Email</th><th scope="col">Vai trò</th><th scope="col">Ngày tạo</th><th scope="col">Thao tác</th></tr></thead>
+        <tbody>
+          <% for (const account of accounts) { %>
+            <tr>
+              <td><%= account.name %></td>
+              <td><%= account.email %></td>
+              <td><span class="badge <%= group.role === 'admin' ? 'badge-course' : 'badge-cat' %>"><%= group.role %></span></td>
+              <td><%= new Date(account.created_at).toLocaleDateString('vi-VN') %></td>
+              <td class="row-actions">
+                <% if (account.id === user.id) { %>
+                  <span class="muted small">Tài khoản đang dùng</span>
+                <% } else { %>
+                  <form action="/admin/user/<%= account.id %>/role" method="post">
+                    <%- include('partials/csrf') %>
+                    <input type="hidden" name="role" value="<%= group.role === 'admin' ? 'user' : 'admin' %>">
+                    <button class="btn-ghost xs" type="submit"><%= group.role === 'admin' ? 'Chuyển thành user' : 'Cấp quyền admin' %></button>
+                  </form>
+                  <form action="/admin/user/<%= account.id %>/delete" method="post" onsubmit="return confirm('Xóa tài khoản cùng dữ liệu học tập của tài khoản này?')">
+                    <%- include('partials/csrf') %>
+                    <button class="btn-ghost xs danger" type="submit">Xóa</button>
+                  </form>
+                <% } %>
+              </td>
+            </tr>
+          <% } %>
+          <% if (!accounts.length) { %><tr><td colspan="5" class="muted">Chưa có tài khoản trong nhóm.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<% } %>
+
+<%- include('partials/admin-footer') %>

@@ -28,6 +28,12 @@ export function broadcast(event: string, data: unknown, exceptUserId?: number): 
   for (const c of clients) if (c.userId !== exceptUserId) write(c.res, event, data);
 }
 
+export function closeUserStreams(userId: number): void {
+  for (const client of clients) {
+    if (client.userId === userId) client.res.end();
+  }
+}
+
 export function liveCount(): number {
   return clients.size;
 }

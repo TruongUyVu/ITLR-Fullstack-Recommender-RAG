@@ -52,6 +52,7 @@
   <%- include('partials/recommendations', { items: forYou.slice(0, 3), recError, savedIds }) %>
 </section>
 
+<% if (isAdmin) { %>
 <section class="learning-section" aria-labelledby="learning-community-title">
   <div class="learning-section-head"><h2 id="learning-community-title">Cộng đồng học tập</h2></div>
   <div class="learning-quick-links">
@@ -60,5 +61,6 @@
     <a href="/messages"><span aria-hidden="true">◇</span> Tin nhắn</a>
   </div>
 </section>
+<% } %>
 
 <%- include('partials/footer') %>

@@ -1,0 +1,26 @@
+<%- include('../partials/header') %>
+
+<div class="auth-split">
+  <div class="auth-box">
+    <h1>Đặt lại mật khẩu</h1>
+    <% if (error) { %><div class="alert"><%= error %></div><% } %>
+    <% if (done) { %>
+      <div class="ok-box">Đã đổi mật khẩu. Hãy đăng nhập lại.</div>
+      <p><a href="/login">Đến trang đăng nhập</a></p>
+    <% } else if (token) { %>
+      <form action="/reset-password" method="post">
+        <%- include('../partials/csrf') %>
+        <input type="hidden" name="token" value="<%= token %>">
+        <label>Mật khẩu mới<input type="password" name="password" autocomplete="new-password" required></label>
+        <label>Xác nhận mật khẩu mới<input type="password" name="confirm" autocomplete="new-password" required></label>
+        <p class="muted small">Tối thiểu 8 ký tự, có chữ hoa, chữ thường và ký tự đặc biệt.</p>
+        <button class="btn-primary block" type="submit">Đặt lại mật khẩu</button>
+      </form>
+    <% } else { %>
+      <p><a href="/forgot">Yêu cầu liên kết mới</a></p>
+    <% } %>
+  </div>
+  <%- include('../partials/auth-aside') %>
+</div>
+
+<%- include('../partials/footer') %>

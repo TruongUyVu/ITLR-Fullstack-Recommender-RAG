@@ -13,7 +13,7 @@
         <input type="file" name="avatar" accept="image/*" hidden onchange="this.form.submit()">
       </label>
     </form>
-    <a class="btn-ghost xs" href="/u/<%= user.id %>">Xem trang cá nhân →</a>
+    <% if (isAdmin) { %><a class="btn-ghost xs" href="/admin/users">Quản trị tài khoản</a><% } %>
   </div>
 
   <div class="cards-col">

@@ -16,9 +16,10 @@ const jwtSecret = required("JWT_SECRET", "dev-secret-change-me");
 if (isProd && (jwtSecret === "dev-secret-change-me" || jwtSecret.length < 32)) {
   throw new Error("JWT_SECRET phải đặt mạnh (≥ 32 ký tự) khi chạy production.");
 }
-const adminPasscode = process.env.ADMIN_PASSCODE || "1";
-if (isProd && adminPasscode === "1") {
-  throw new Error("ADMIN_PASSCODE phải đổi khác mặc định khi chạy production.");
+const appUrl = process.env.APP_ORIGIN ? new URL(process.env.APP_ORIGIN) : null;
+if (appUrl && (appUrl.username || appUrl.password || appUrl.pathname !== "/" || appUrl.search || appUrl.hash ||
+  (appUrl.protocol !== "https:" && (isProd || appUrl.protocol !== "http:")))) {
+  throw new Error("APP_ORIGIN phải là địa chỉ gốc của ứng dụng, dùng HTTPS khi triển khai.");
 }
 
 export const env = {
@@ -29,6 +30,6 @@ export const env = {
   ),
   jwtSecret,
   recommenderUrl: (process.env.RECOMMENDER_URL || "http://localhost:8000").replace(/\/$/, ""),
-  adminPasscode,
+  appOrigin: appUrl?.origin,
   isProd,
 };

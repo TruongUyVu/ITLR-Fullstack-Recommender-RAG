@@ -9,7 +9,7 @@
   <script>document.documentElement.classList.add('js');</script>
 </head>
 <% const currentPath = typeof path === 'undefined' ? '/' : path; %>
-<body class="page-<%= currentPath.split('/')[1] || 'home' %><%= user ? ' learning-app' : '' %>"<% if (user) { %> data-user-id="<%= user.id %>"<% } %>>
+<body class="page-<%= currentPath.split('/')[1] || 'home' %><%= user ? ' learning-app' : '' %>"<% if (user) { %> data-user-id="<%= user.id %>"<% } %><% if (isAdmin) { %> data-admin-realtime<% } %>>
 <% if (user) { %>
   <a class="learning-skip" href="#main-content">Đến nội dung chính</a>
   <%- include('learning-nav', { currentPath }) %>

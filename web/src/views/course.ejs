@@ -1,6 +1,5 @@
 <%- include('partials/header') %>
 
-<%# Auto-duyệt đóng góp gắn theo TÀI KHOẢN (role='admin'), không theo cookie admin-passcode. %>
 <% var isContentAdmin = !!(user && user.role === 'admin'); %>
 <% const byLesson = hasAuthoredSql || course.item_id < -1 && hasLessonStats; %>
 
@@ -62,7 +61,7 @@
         <div id="bai-<%= l.id %>" class="lesson <%= l.done ? 'done' : '' %>" data-lesson="<%= l.id %>" data-course="<%= course.item_id %>">
           <div class="lesson-head">
             <b tabindex="-1"><%= i+1 %>. <%= l.title %></b>
-            <% if (user && (l.added_by === user.id || isContentAdmin)) { %><button class="lesson-del" type="button" data-lesson="<%= l.id %>" title="Xóa bài học">×</button><% } %>
+            <% if (isContentAdmin) { %><button class="lesson-del" type="button" data-lesson="<%= l.id %>" title="Xóa bài học">×</button><% } %>
           </div>
           <% if (l.html || l.lab) { %>
             <details class="lesson-reading"<% if (nextWritten?.id === l.id) { %> open<% } %>>
@@ -85,18 +84,12 @@
   <% } else { %>
     <p class="muted">Chưa có bài học nào.</p>
   <% } %>
-  <% if (user) { %>
-    <form id="lesson-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="<%= isContentAdmin ? '1' : '0' %>">
+  <% if (isContentAdmin) { %>
+    <form id="lesson-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="1">
       <input type="text" id="lesson-title" placeholder="Tên bài học (tùy chọn)">
       <input type="url" id="lesson-url" placeholder="Dán link YouTube (vd https://youtu.be/...)" required style="flex:2;min-width:220px">
-      <button class="btn-primary" type="submit"><%= isContentAdmin ? 'Thêm bài học' : 'Đóng góp link (chờ duyệt)' %></button>
+      <button class="btn-primary" type="submit">Thêm bài học</button>
     </form>
-    <p class="muted small">
-      <% if (isContentAdmin) { %>Bạn là quản trị viên — link được đăng ngay.
-      <% } else { %>🙌 Đóng góp link bài giảng — sẽ hiển thị sau khi quản trị viên phê duyệt.<% } %>
-    </p>
-  <% } else { %>
-    <p class="muted"><a href="/login?next=/courses/<%= course.item_id %>">Đăng nhập</a> để đóng góp link bài giảng.</p>
   <% } %>
 </section>
 
@@ -110,24 +103,18 @@
         <span class="muted att-size"><%= Math.max(1, Math.round((a.size||0)/1024)) %> KB</span>
         <button class="att-view" type="button" data-att="<%= a.id %>"
                 data-mime="<%= a.mime || '' %>" data-name="<%= a.filename %>">👁 Xem nội dung</button>
-        <% if (user) { %><button class="att-del" type="button" data-att="<%= a.id %>" title="Xóa">×</button><% } %>
+        <% if (isContentAdmin) { %><button class="att-del" type="button" data-att="<%= a.id %>" title="Xóa">×</button><% } %>
       </li>
     <% }); %>
   </ul>
   <p class="muted" id="attach-empty" <%= attachments.length ? 'style="display:none"' : '' %>>Chưa có tài liệu đính kèm.</p>
-  <% if (user) { %>
-    <form id="attach-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="<%= isContentAdmin ? '1' : '0' %>">
+  <% if (isContentAdmin) { %>
+    <form id="attach-form" class="attach-form" data-course="<%= course.item_id %>" data-admin="1">
       <input type="file" id="attach-file" name="file" accept=".pdf,.doc,.docx,.xls,.xlsx" required>
-      <button class="btn-primary" type="submit"><%= isContentAdmin ? 'Tải lên' : 'Đóng góp tài liệu (chờ duyệt)' %></button>
+      <button class="btn-primary" type="submit">Tải lên</button>
       <span class="muted" id="attach-msg"></span>
     </form>
-    <p class="muted small">
-      Hỗ trợ PDF · DOCX · XLS/XLSX — tối đa 10MB.
-      <% if (isContentAdmin) { %>Bạn là quản trị viên — tài liệu đăng ngay.
-      <% } else { %>🙌 Tài liệu đóng góp sẽ hiển thị sau khi quản trị viên phê duyệt.<% } %>
-    </p>
-  <% } else { %>
-    <p class="muted"><a href="/login?next=/courses/<%= course.item_id %>">Đăng nhập</a> để đóng góp tài liệu.</p>
+    <p class="muted small">Hỗ trợ PDF, DOCX, XLS và XLSX, tối đa 10 MB.</p>
   <% } %>
   <div id="att-viewer" class="att-viewer" hidden></div>
 </section>

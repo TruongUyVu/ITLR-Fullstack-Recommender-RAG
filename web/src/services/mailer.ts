@@ -15,20 +15,13 @@ const transporter = mailConfigured
     )
   : null;
 
-export async function sendNewPassword(to: string, password: string): Promise<boolean> {
-  if (!transporter) return false;
+export async function sendPasswordReset(to: string, url: string): Promise<void> {
+  if (!transporter) return;
   await transporter.sendMail({
-    from: process.env.SMTP_FROM || `IT Learning <${user}>`,
+    from: process.env.SMTP_FROM || "IT Learning <" + user + ">",
     to,
-    subject: "IT Learning — Mật khẩu mới của bạn",
-    text:
-      `Bạn vừa yêu cầu đặt lại mật khẩu.\n\n` +
-      `Mật khẩu mới: ${password}\n\n` +
-      `Hãy đăng nhập bằng mật khẩu này, sau đó vào trang Tài khoản để đổi mật khẩu mới.`,
-    html:
-      `<p>Bạn vừa yêu cầu đặt lại mật khẩu tại <b>IT Learning</b>.</p>` +
-      `<p>Mật khẩu mới của bạn: <b style="font-size:18px;letter-spacing:1px">${password}</b></p>` +
-      `<p>Hãy đăng nhập bằng mật khẩu này, sau đó vào trang <b>Tài khoản</b> để đổi mật khẩu mới.</p>`,
+    subject: "IT Learning — Liên kết đặt lại mật khẩu",
+    text: "Mở liên kết này để đặt lại mật khẩu trong 20 phút:\n" + url +
+      "\n\nNếu bạn không gửi yêu cầu này, hãy bỏ qua email.",
   });
-  return true;
 }

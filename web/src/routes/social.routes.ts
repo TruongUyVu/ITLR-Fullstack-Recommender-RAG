@@ -2,7 +2,7 @@ import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import { query } from "../db/pool";
-import { requireAuth, signToken, setAuthCookie } from "../middleware/auth";
+import { requireAuth, requireAdmin } from "../middleware/auth";
 import { friendStatus, areFriends } from "../services/social";
 import { fetchPosts } from "../services/posts";
 import { sendToUser, isOnline } from "../services/realtime";
@@ -73,6 +73,7 @@ async function enrichMessages(rows: DmRow[]): Promise<DmRow[]> {
 socialRouter.get("/api/avatar/:id", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return res.status(404).end();
+  if (id !== req.user!.id && req.user!.role !== "admin") return res.status(403).end();
   const rows = await query<{ avatar_data: Buffer | null; avatar_mime: string | null }>(
     "SELECT avatar_data, avatar_mime FROM users WHERE id = $1", [id]
   );
@@ -94,10 +95,11 @@ socialRouter.post("/account/profile", requireAuth, async (req, res) => {
   const name = String(req.body?.name || "").trim().slice(0, 80);
   if (name) {
     await query("UPDATE users SET name = $1 WHERE id = $2", [name, req.user!.id]);
-    setAuthCookie(res, signToken({ id: req.user!.id, email: req.user!.email, name, role: req.user!.role }));
   }
   res.redirect("/account");
 });
+
+socialRouter.use(["/u", "/friends", "/messages", "/api/friends", "/api/messages", "/api/posts"], requireAdmin);
 
 socialRouter.get("/u/:id", requireAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);

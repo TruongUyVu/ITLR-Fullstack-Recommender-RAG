@@ -7,13 +7,13 @@
       ['/dashboard', 'Học tập của tôi', 'M4 3h14a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V3zm0 15a2 2 0 0 1 2-2h14'],
       ['/chat', 'Trợ lý CNTT', 'm12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z'],
     ]],
-    ['Kết nối', [
+  ];
+  if (user.role === 'admin') {
+    groups.push(['Kết nối', [
       ['/blog', 'Cộng đồng', people],
       ['/friends', 'Bạn bè', people, 'friends'],
       ['/messages', 'Tin nhắn', 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.7-3.3A8.5 8.5 0 1 1 21 11.5z', 'messages'],
-    ]],
-  ];
-  if (user.role === 'admin' || (typeof isAdmin !== 'undefined' && isAdmin)) {
+    ]]);
     groups.push(['Quản trị', [['/admin', 'Quản trị', 'M12 22c5-2.5 8-6.2 8-11V5l-8-3-8 3v6c0 4.8 3 8.5 8 11zm-3-10 2 2 4-4']]]);
   }
 %>

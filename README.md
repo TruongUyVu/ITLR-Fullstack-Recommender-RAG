@@ -284,6 +284,21 @@ trên máy bạn, không đụng gì tới dữ liệu/tài khoản thật của
 (lakehouse) thì tự tải dataset Olist từ Kaggle theo hướng dẫn ở `DataLake/README.md` - dataset đó
 công khai, không cần xin ai.
 
+### Tài khoản và quản trị
+
+Tài khoản đăng ký mới có vai trò **user** và dùng các chức năng học tập cá nhân. Tài khoản **admin** đăng nhập bằng email và mật khẩu vào mục **Quản trị → Tài khoản** để quản lý hai vai trò, khóa học và bài tập. Thay đổi vai trò giữ nguyên tiến độ và lịch sử học tập.
+
+Khi cần cấp quyền admin đầu tiên, đăng ký tài khoản rồi chạy một trong hai lệnh sau trên máy chủ quản trị.
+
+```sh
+# Docker
+docker compose exec web node dist/db/grant-admin.js <email>
+# Chạy trực tiếp trong thư mục web
+npx tsx src/db/grant-admin.ts <email>
+```
+
+Đặt APP_ORIGIN và SMTP nếu cần gửi liên kết đặt lại mật khẩu.
+
 ### Tạo khóa học trong trang quản trị
 
 Đăng nhập ở `/admin/login`, mở **Khóa học** rồi chọn **Tạo khóa học**. Khóa học và bài học có thể **Lưu nháp**, **Lưu nháp và xem trước** hoặc **Xuất bản**. Sinh viên tìm thấy khóa đã xuất bản trong **Khám phá** và dùng **Tiến độ khóa học** để xem các bài đã xong. Bài đã ẩn giữ tiến độ cũ khi xuất bản lại. Với bản cài chạy trực tiếp, chạy `npm run migrate` trong thư mục `web` trước khi dùng chức năng này.
