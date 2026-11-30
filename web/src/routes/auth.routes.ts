@@ -10,7 +10,7 @@ import {
   clearAuthCookie,
   requireAuth,
 } from "../middleware/auth";
-import { PASSWORD_RE, PASSWORD_HINT } from "../services/password";
+import { newPasswordSchema } from "../services/password";
 import { mailConfigured, sendPasswordReset } from "../services/mailer";
 import { env } from "../config/env";
 import { closeUserStreams } from "../services/realtime";
@@ -18,12 +18,10 @@ import { authLimiter } from "../middleware/security";
 
 export const authRouter = Router();
 
-const strongPassword = z.string().regex(PASSWORD_RE, PASSWORD_HINT).max(100);
-
 const registerSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên").max(80),
   email: z.string().trim().email("Email không hợp lệ"),
-  password: strongPassword,
+  password: newPasswordSchema,
 });
 
 const loginSchema = z.object({
@@ -149,7 +147,7 @@ authRouter.post("/forgot", authLimiter, async (req, res) => {
 });
 
 const resetPasswordSchema = z.object({
-  token: z.string().max(2048), password: strongPassword, confirm: z.string(),
+  token: z.string().max(2048), password: newPasswordSchema, confirm: z.string(),
 }).refine((input) => input.password === input.confirm, "Xác nhận mật khẩu không khớp.");
 
 authRouter.get("/reset-password", async (req, res) => {
@@ -198,7 +196,7 @@ authRouter.get("/account", requireAuth, async (req, res) => {
 const changeSchema = z
   .object({
     current: z.string().min(1, "Nhập mật khẩu hiện tại"),
-    password: strongPassword,
+    password: newPasswordSchema,
     confirm: z.string(),
   })
   .refine((d) => d.password === d.confirm, {

@@ -1,6 +1,9 @@
 <%- include('partials/admin-header') %>
 
-<h1 class="page-title">Quản trị tài khoản</h1>
+<div class="admin-head">
+  <h1 class="page-title">Quản trị tài khoản</h1>
+  <a class="btn-primary" href="/admin/users/new">Tạo tài khoản</a>
+</div>
 <% if (notice) { %><p class="ok-box" role="status"><%= notice %></p><% } %>
 
 <% for (const group of [
@@ -24,8 +27,10 @@
               <td><%= new Date(account.created_at).toLocaleDateString('vi-VN') %></td>
               <td class="row-actions">
                 <% if (account.id === user.id) { %>
+                  <a class="btn-ghost xs" href="/account#doi-mat-khau">Đổi mật khẩu của tôi</a>
                   <span class="muted small">Tài khoản đang dùng</span>
                 <% } else { %>
+                  <a class="btn-ghost xs" href="/admin/user/<%= account.id %>/password" aria-label="Đổi mật khẩu cho <%= account.email %>">Đổi mật khẩu</a>
                   <form action="/admin/user/<%= account.id %>/role" method="post">
                     <%- include('partials/csrf') %>
                     <input type="hidden" name="role" value="<%= group.role === 'admin' ? 'user' : 'admin' %>">

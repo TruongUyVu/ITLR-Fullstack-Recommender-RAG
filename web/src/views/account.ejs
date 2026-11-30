@@ -27,7 +27,7 @@
     </div>
 
     <div class="card">
-      <h3>Đổi mật khẩu</h3>
+      <h3 id="doi-mat-khau">Đổi mật khẩu</h3>
       <% if (ok) { %><div class="ok-box">✅ Đã đổi mật khẩu thành công.</div><% } %>
       <% if (error) { %><div class="alert"><%= error %></div><% } %>
       <form action="/account/password" method="post" class="acc-form">

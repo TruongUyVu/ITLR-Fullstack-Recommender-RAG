@@ -286,7 +286,7 @@ công khai, không cần xin ai.
 
 ### Tài khoản và quản trị
 
-Tài khoản đăng ký mới có vai trò **user** và dùng các chức năng học tập cá nhân. Tài khoản **admin** đăng nhập bằng email và mật khẩu vào mục **Quản trị → Tài khoản** để quản lý hai vai trò, khóa học và bài tập. Thay đổi vai trò giữ nguyên tiến độ và lịch sử học tập.
+Tài khoản đăng ký mới có vai trò **user** và dùng các chức năng học tập cá nhân. Tài khoản **admin** đăng nhập bằng email và mật khẩu vào mục **Quản trị → Tài khoản** để quản lý hai vai trò, khóa học và bài tập. Thay đổi vai trò giữ nguyên tiến độ và lịch sử học tập. Bấm **Tạo tài khoản** để nhập email, mật khẩu ban đầu, vai trò và tên hiển thị tùy chọn. Dùng **Đổi mật khẩu** ở từng dòng để đặt mật khẩu mới và kết thúc các phiên cũ. **Đổi mật khẩu của tôi** yêu cầu mật khẩu hiện tại.
 
 Khi cần cấp quyền admin đầu tiên, đăng ký tài khoản rồi chạy một trong hai lệnh sau trên máy chủ quản trị.
 

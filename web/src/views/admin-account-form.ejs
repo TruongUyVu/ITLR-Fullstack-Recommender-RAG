@@ -1,0 +1,45 @@
+<%- include('partials/admin-header') %>
+
+<% const resetting = account !== null; %>
+<div class="admin-head">
+  <h1 class="page-title"><%= title %></h1>
+  <a class="btn-ghost xs" href="/admin/users">Về danh sách tài khoản</a>
+</div>
+
+<form class="admin-content-form" action="<%= resetting ? '/admin/user/' + account.id + '/password' : '/admin/users' %>" method="post">
+  <%- include('partials/csrf') %>
+  <% if (error) { %><p class="alert admin-field-wide" role="alert"><%= error %></p><% } %>
+  <% if (resetting) { %>
+    <div class="admin-field-wide">
+      <strong><%= account.name %></strong>
+      <p class="muted"><%= account.email %> · <%= account.role %></p>
+      <p>Các phiên đăng nhập đang mở của tài khoản này sẽ hết hiệu lực sau khi lưu.</p>
+    </div>
+  <% } else { %>
+    <label>Email
+      <input type="email" name="email" maxlength="254" value="<%= values.email %>" autocomplete="off" required>
+    </label>
+    <label>Vai trò
+      <select name="role" required>
+        <option value="user" <%= values.role === 'admin' ? '' : 'selected' %>>Sinh viên (user)</option>
+        <option value="admin" <%= values.role === 'admin' ? 'selected' : '' %>>Quản trị viên (admin)</option>
+      </select>
+    </label>
+    <label class="admin-field-wide">Tên hiển thị <span class="muted small">(tùy chọn)</span>
+      <input type="text" name="name" maxlength="80" value="<%= values.name %>" autocomplete="off">
+    </label>
+  <% } %>
+  <label><%= resetting ? 'Mật khẩu mới' : 'Mật khẩu ban đầu' %>
+    <input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" aria-describedby="password-guidance" required>
+  </label>
+  <label>Xác nhận mật khẩu
+    <input type="password" name="confirm" autocomplete="new-password" minlength="8" maxlength="72" required>
+  </label>
+  <p class="muted small admin-field-wide" id="password-guidance">Dùng ít nhất 8 ký tự, có chữ hoa, chữ thường và ký tự đặc biệt. Giới hạn 72 byte.</p>
+  <div class="admin-field-wide">
+    <button class="btn-primary" type="submit"><%= resetting ? 'Lưu mật khẩu mới' : 'Tạo tài khoản' %></button>
+    <a class="btn-ghost" href="/admin/users">Hủy</a>
+  </div>
+</form>
+
+<%- include('partials/admin-footer') %>

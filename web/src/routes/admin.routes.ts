@@ -1,10 +1,13 @@
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
+import bcrypt from "bcryptjs";
 import multer from "multer";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool, query } from "../db/pool";
 import { clearAuthCookie, requireAdmin } from "../middleware/auth";
 import { closeUserStreams } from "../services/realtime";
+import { newPasswordSchema } from "../services/password";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
@@ -180,44 +183,139 @@ adminRouter.post("/file/:kind/:id/delete", async (req, res) => {
 const accountId = z.coerce.number().int().positive().max(2147483647);
 const accountRole = z.enum(["admin", "user"]);
 
+const accountNotices = new Map([
+  ["role", "Đã cập nhật vai trò tài khoản."],
+  ["deleted", "Đã xóa tài khoản."],
+  ["created", "Đã tạo tài khoản. Tài khoản mới có thể đăng nhập ngay."],
+  ["password", "Đã đổi mật khẩu. Các phiên cũ của tài khoản đã hết hiệu lực."],
+]);
+
 adminRouter.get("/users", async (req, res) => {
   const users = await query<AdminUserRow>("SELECT id, name, email, role, created_at FROM users ORDER BY id");
-  const notice = req.query.notice === "role" ? "Đã cập nhật vai trò tài khoản." :
-    req.query.notice === "deleted" ? "Đã xóa tài khoản." : "";
+  const notice = typeof req.query.notice === "string" ? accountNotices.get(req.query.notice) || "" : "";
   res.set("Cache-Control", "no-store").render("admin-users", { title: "Quản trị tài khoản", users, notice });
 });
 
-async function changeAccount(req: Request, res: Response, remove: boolean) {
-  const id = accountId.safeParse(req.params.id);
-  const role = accountRole.safeParse(req.body?.role);
-  const fail = (status: number, message: string) => res.status(status).render("error", { title: "Quản trị tài khoản", message });
-  if (!id.success || (!remove && !role.success)) return fail(400, "Thông tin tài khoản không hợp lệ.");
-  if (id.data === req.user!.id) return fail(409, "Anh/chị không thể tự đổi vai trò hoặc xóa tài khoản đang dùng.");
+const adminPasswordFields = z.object({
+  password: newPasswordSchema,
+  confirm: z.string(),
+});
+const passwordsMatch = (values: { password: string; confirm: string }) => values.password === values.confirm;
+const confirmPassword = { message: "Xác nhận mật khẩu không khớp.", path: ["confirm"] };
+const createAccountSchema = adminPasswordFields.extend({
+  name: boundedText("tên hiển thị", 80),
+  email: z.string().email("Email không hợp lệ.").max(254),
+  role: accountRole,
+}).refine(passwordsMatch, confirmPassword);
+const setPasswordSchema = adminPasswordFields.refine(passwordsMatch, confirmPassword);
 
+function accountError(res: Response, status: number, message: string) {
+  return res.status(status).render("error", { title: "Quản trị tài khoản", message });
+}
+
+async function writeAccount<T>(actorId: number, operation: (client: PoolClient) => Promise<T>) {
   const client = await pool.connect();
-  let changed: boolean;
   try {
     await client.query("BEGIN");
-    // Serialize changes and recheck the acting admin before updating another account.
+    // Serialize role changes and account writes to recheck authority before changing credentials.
     await client.query("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE");
-    const actor = await client.query("SELECT 1 FROM users WHERE id = $1 AND role = 'admin'", [req.user!.id]);
-    if (!actor.rowCount) {
+    const actingAdmin = await client.query("SELECT 1 FROM users WHERE id = $1 AND role = 'admin'", [actorId]);
+    if (!actingAdmin.rowCount) {
       await client.query("ROLLBACK");
-      return fail(403, "Tài khoản không còn quyền quản trị.");
+      return { authorized: false } as const;
     }
-    const result = remove ? await client.query("DELETE FROM users WHERE id = $1", [id.data]) :
-      await client.query("UPDATE users SET role = $2 WHERE id = $1", [id.data, role.data]);
-    changed = !!result.rowCount;
+    const result = await operation(client);
     await client.query("COMMIT");
+    return { authorized: true, result } as const;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
   } finally {
     client.release();
   }
-  if (!changed) return fail(404, "Không tìm thấy tài khoản.");
+}
+
+adminRouter.get("/users/new", (_req, res) => {
+  res.set("Cache-Control", "no-store").render("admin-account-form", { title: "Tạo tài khoản",
+    account: null, values: { name: "", email: "", role: "user" }, error: "" });
+});
+
+adminRouter.post("/users", async (req, res) => {
+  const values = {
+    name: formText(req.body?.name), email: formText(req.body?.email), role: formText(req.body?.role),
+  };
+  const reject = (status: number, error: string) => res.status(status).set("Cache-Control", "no-store")
+    .render("admin-account-form", { title: "Tạo tài khoản", account: null, values, error });
+  const parsed = createAccountSchema.safeParse({ ...values, password: req.body?.password, confirm: req.body?.confirm });
+  if (!parsed.success) return reject(400, parsed.error.issues.map(issue => issue.message).join(" · "));
+
+  const { email, role, password } = parsed.data;
+  const name = parsed.data.name || email.split("@")[0].slice(0, 80);
+  const hash = await bcrypt.hash(password, 10);
+  try {
+    const outcome = await writeAccount(req.user!.id, (client) => client.query(
+      "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)", [name, email, hash, role],
+    ));
+    if (!outcome.authorized) return accountError(res, 403, "Tài khoản không còn quyền quản trị.");
+  } catch (error) {
+    if ((error as { code?: string })?.code === "23505") return reject(409, "Email này đã được đăng ký.");
+    throw error;
+  }
+  res.redirect(303, "/admin/users?notice=created");
+});
+
+async function findManagedAccount(id: number) {
+  const [account] = await query<Pick<AdminUserRow, "id" | "name" | "email" | "role">>(
+    "SELECT id, name, email, role FROM users WHERE id = $1", [id],
+  );
+  return account;
+}
+
+adminRouter.get("/user/:id/password", async (req, res) => {
+  const id = accountId.safeParse(req.params.id);
+  if (!id.success) return accountError(res, 400, "Mã tài khoản không hợp lệ.");
+  if (id.data === req.user!.id) return res.redirect("/account#doi-mat-khau");
+  const account = await findManagedAccount(id.data);
+  if (!account) return accountError(res, 404, "Không tìm thấy tài khoản.");
+  res.set("Cache-Control", "no-store").render("admin-account-form", { title: "Đổi mật khẩu tài khoản",
+    account, error: "" });
+});
+
+adminRouter.post("/user/:id/password", async (req, res) => {
+  const id = accountId.safeParse(req.params.id);
+  if (!id.success) return accountError(res, 400, "Mã tài khoản không hợp lệ.");
+  if (id.data === req.user!.id) return res.redirect(303, "/account#doi-mat-khau");
+  const parsed = setPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const account = await findManagedAccount(id.data);
+    if (!account) return accountError(res, 404, "Không tìm thấy tài khoản.");
+    return res.status(400).set("Cache-Control", "no-store").render("admin-account-form", { title: "Đổi mật khẩu tài khoản",
+      account, error: parsed.error.issues.map(issue => issue.message).join(" · ") });
+  }
+
+  const hash = await bcrypt.hash(parsed.data.password, 10);
+  const outcome = await writeAccount(req.user!.id, (client) => client.query(
+    "UPDATE users SET password_hash = $1 WHERE id = $2", [hash, id.data],
+  ));
+  if (!outcome.authorized) return accountError(res, 403, "Tài khoản không còn quyền quản trị.");
+  if (!outcome.result.rowCount) return accountError(res, 404, "Không tìm thấy tài khoản.");
   closeUserStreams(id.data);
-  res.redirect(303, "/admin/users?notice=" + (remove ? "deleted" : "role"));
+  return res.redirect(303, "/admin/users?notice=password");
+});
+
+async function changeAccount(req: Request, res: Response, remove: boolean) {
+  const id = accountId.safeParse(req.params.id);
+  const role = accountRole.safeParse(req.body?.role);
+  if (!id.success || (!remove && !role.success)) return accountError(res, 400, "Thông tin tài khoản không hợp lệ.");
+  if (id.data === req.user!.id) return accountError(res, 409, "Bạn không thể tự đổi vai trò hoặc xóa tài khoản đang dùng.");
+  const outcome = await writeAccount(req.user!.id, (client) => remove ?
+    client.query("DELETE FROM users WHERE id = $1", [id.data]) :
+    client.query("UPDATE users SET role = $2 WHERE id = $1", [id.data, role.data]),
+  );
+  if (!outcome.authorized) return accountError(res, 403, "Tài khoản không còn quyền quản trị.");
+  if (!outcome.result.rowCount) return accountError(res, 404, "Không tìm thấy tài khoản.");
+  closeUserStreams(id.data);
+  return res.redirect(303, "/admin/users?notice=" + (remove ? "deleted" : "role"));
 }
 
 adminRouter.post("/user/:id/role", (req, res) => changeAccount(req, res, false));
