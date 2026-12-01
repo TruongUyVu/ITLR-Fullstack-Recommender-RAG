@@ -5,7 +5,9 @@
   <h2 class="section-title"><%= title %></h2>
   <a class="btn-ghost xs" href="<%= base %><%= singleLesson ? '#bai-hoc' : '' %>">Về quản lý khóa học</a>
 </div>
-<p class="admin-privacy">Bản xem trước dành cho quản trị viên. Hiển thị nội dung nháp nếu có.</p>
+<p class="admin-privacy"><%= publishedOnly
+  ? 'Đang xem nội dung đã lưu để xuất bản. Chọn Sửa bài để mở bản đang soạn.'
+  : 'Bản xem trước dành cho quản trị viên. Hiển thị nội dung nháp nếu có.' %></p>
 <% if (!singleLesson) { %>
   <article class="course-detail">
     <%- include('partials/course-introduction', { course }) %>
@@ -42,7 +44,7 @@
           <div class="lesson-embed"><iframe src="https://www.youtube.com/embed/<%= lesson.youtubeId %>" title="<%= lesson.title %>" allowfullscreen loading="lazy"></iframe></div>
         <% } %>
         <% for (const exercise of lesson.sqlExercises) { %>
-          <section class="lesson-reading lesson-reading-body">
+          <section class="lesson-reading lesson-reading-body" id="sql-preview-<%= lesson.id %>-<%= exercise.anchor %>">
             <h3><%= exercise.title %></h3>
             <% if (exercise.prompt) { %><p class="sql-exercise-prompt"><%= exercise.prompt %></p><% } %>
             <% if (exercise.guidance) { %>

@@ -1,5 +1,7 @@
 const { element, renderResults } = await import("./sql-lab-ui.mjs" + new URL(import.meta.url).search);
 
+const frozenUsageUrl = (id) => "/admin/sql-exercises/frozen/" + encodeURIComponent(id) + "/usage";
+
 async function postAdminSql(form, url, body, signal) {
   const response = await fetch(url, {
     method: "POST",
@@ -112,6 +114,7 @@ export function setupFrozenSqlCases(container, otherFixedCount, onChange = () =>
     if (!hasSpace()) return false;
     const item = template.content.firstElementChild.cloneNode(true);
     item.dataset.frozenId = id;
+    item.querySelector("[data-frozen-usage-link]").href = frozenUsageUrl(id);
     const name = item.querySelector("[data-frozen-name]");
     name.placeholder = "Bộ đã lưu " + id.slice(0, 8);
     name.value = savedName ?? "";
@@ -133,6 +136,7 @@ function setupFrozenLibrary(picker, frozen) {
   const results = picker.querySelector("[data-frozen-results]");
   const choice = picker.querySelector("[data-frozen-choice]");
   const attach = picker.querySelector("[data-frozen-attach]");
+  const usage = picker.querySelector("[data-frozen-picker-usage]");
   const pages = picker.querySelector("[data-frozen-pages]");
   const previous = picker.querySelector("[data-frozen-previous]");
   const next = picker.querySelector("[data-frozen-next]");
@@ -142,6 +146,13 @@ function setupFrozenLibrary(picker, frozen) {
   let previousOffset = null;
   let searchTerm = "";
   let active;
+
+  function updateSelection() {
+    attach.disabled = !choice.value;
+    usage.hidden = !choice.value;
+    if (choice.value) usage.href = frozenUsageUrl(choice.value);
+    else usage.removeAttribute("href");
+  }
 
   function showChoices() {
     if (!picker.open) return;
@@ -157,7 +168,7 @@ function setupFrozenLibrary(picker, frozen) {
       return option;
     }));
     if (!attached.has(selected) && datasets.some(({ id }) => id === selected)) choice.value = selected;
-    attach.disabled = !choice.value;
+    updateSelection();
   }
 
   async function loadPage(term, start) {
@@ -213,7 +224,7 @@ function setupFrozenLibrary(picker, frozen) {
   next.addEventListener("click", () => {
     if (nextOffset !== null) void loadPage(searchTerm, nextOffset);
   });
-  choice.addEventListener("change", () => { attach.disabled = !choice.value; });
+  choice.addEventListener("change", updateSelection);
   attach.addEventListener("click", () => {
     const dataset = datasets.find(({ id }) => id === choice.value);
     if (!dataset) return;

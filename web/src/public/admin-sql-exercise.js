@@ -59,6 +59,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
   function updateCards() {
     let number = 1;
     for (const entry of entries.values()) {
+      entry.card.id = "sql-draft-" + (entry.card.dataset.id || "new-" + number);
       entry.card.querySelector("[data-sql-number]").textContent = "Bài tập " + number;
       entry.remove.setAttribute("aria-label", "Gỡ bài tập " + number);
       number += 1;

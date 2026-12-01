@@ -1,0 +1,25 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Bài SQL dùng bộ ẩn</h1>
+  <a class="btn-ghost xs" href="/admin/courses">Quản lý khóa học</a>
+</div>
+<p><strong><%= dataset.name || 'Bộ chưa đặt tên' %></strong> <span class="muted small">· <%= dataset.id.slice(0, 8) %></span></p>
+<% if (!usages.length) { %>
+  <p class="empty">Chưa có bài SQL nào dùng bộ này.</p>
+<% } else { %>
+  <ul class="admin-sql-usage-list">
+    <% for (const usage of usages) { %>
+      <li>
+        <div class="admin-content-actions">
+          <a href="<%= usage.href %>"><strong><%= usage.exerciseTitle %></strong></a>
+          <% if (!usage.seeded && usage.exerciseTitle !== 'Bài tập ' + usage.position) { %><span class="muted small">Bài tập <%= usage.position %></span><% } %>
+          <span class="badge"><%= usage.state %></span>
+        </div>
+        <p class="muted small"><%= usage.courseTitle %> · <%= usage.lessonTitle %></p>
+      </li>
+    <% } %>
+  </ul>
+<% } %>
+
+<%- include('partials/admin-footer') %>

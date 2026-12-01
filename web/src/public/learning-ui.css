@@ -539,7 +539,13 @@ body.admin-shell::before {
 .admin-sql-frozen-cases [data-sql-frozen-picker] { margin-bottom: 8px; }
 .admin-sql-frozen-cases [data-sql-frozen-picker] > div { margin-top: 8px; }
 .admin-sql-frozen-cases [data-sql-frozen-picker] > [hidden] { display: none; }
+.admin-sql-frozen-cases [data-frozen-picker-usage][hidden] { display: none; }
 .admin-sql-frozen-cases [data-frozen-output] { margin-top: 8px; }
+.admin-sql-usage-list { display: grid; gap: 8px; list-style: none; padding: 0; }
+.admin-sql-usage-list li { padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.admin-sql-usage-list p { margin: 4px 0 0; }
+.admin-shell [id^="sql-draft-"], .admin-shell [id^="sql-preview-"] { scroll-margin-top: 103px; }
+.admin-shell [id^="sql-draft-"]:target, .admin-shell [id^="sql-preview-"]:target { outline: 2px solid var(--brand-700); }
 .admin-sql-preview-case h4 { margin-top: 12px; }
 .admin-sql-preview-case h5 { margin: 8px 0 4px; overflow-wrap: anywhere; }
 .admin-sql-random-preview[hidden], .admin-sql-preview-cases[hidden] { display: none; }

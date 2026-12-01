@@ -44,6 +44,57 @@ export async function listFrozenSqlDatasets(search: string, offset: number) {
   };
 }
 
+interface FrozenSqlUsage {
+  version: "saved" | "draft";
+  position: number;
+  exercise_id: number | null;
+  exercise_title: string;
+  seeded: boolean;
+  course_id: number;
+  course_title: string;
+  lesson_id: number;
+  lesson_title: string;
+  active: boolean;
+}
+
+export async function getFrozenSqlDatasetUsage(id: string) {
+  const [dataset] = await query<{ id: string; name: string | null }>(
+    "SELECT id, name FROM sql_frozen_datasets WHERE id = $1", [id],
+  );
+  if (!dataset) return null;
+  const usages = await query<FrozenSqlUsage>(
+    `SELECT u.version, u.position, u.exercise_id, u.exercise_title, u.seeded,
+            c.item_id AS course_id,
+            CASE WHEN u.version = 'draft' THEN coalesce(nullif(c.draft_content->>'title', ''), c.title)
+                 ELSE c.title END AS course_title,
+            l.id AS lesson_id,
+            CASE WHEN u.version = 'draft' THEN coalesce(nullif(l.draft_content->>'title', ''), l.title)
+                 ELSE l.title END AS lesson_title,
+            l.approved AND l.publication_state = 'published' AND c.publication_state = 'published' AS active
+       FROM lessons l JOIN courses c ON c.item_id = l.course_id
+       JOIN LATERAL (
+         SELECT 'saved' AS version, e.ordinality::int AS position, (e.value->>'id')::int AS exercise_id,
+                e.value->>'title' AS exercise_title, false AS seeded
+           FROM jsonb_array_elements(l.sql_exercise) WITH ORDINALITY e
+          WHERE e.value->'frozenCases' @> jsonb_build_array(jsonb_build_object('id', $1::text))
+         UNION ALL
+         SELECT 'draft', e.ordinality::int, (e.value->>'id')::int, e.value->>'title', false
+           FROM jsonb_array_elements(l.draft_content->'sqlExercises') WITH ORDINALITY e
+          WHERE e.value->'frozenCaseIds' @> jsonb_build_array($1::text)
+         UNION ALL
+         SELECT 'saved', 1, NULL, 'Bài tập tự thực hành', true
+          WHERE l.sql_fixture_key IS NOT NULL AND coalesce(jsonb_array_length(l.sql_exercise), 0) = 0
+            AND l.sql_frozen_cases @> jsonb_build_array(jsonb_build_object('id', $1::text))
+         UNION ALL
+         SELECT 'draft', 1, NULL, 'Bài tập tự thực hành', true
+          WHERE l.sql_fixture_key IS NOT NULL AND l.draft_content->'sqlFrozenCaseIds' @> jsonb_build_array($1::text)
+       ) u ON true
+      WHERE c.type = 'Khóa học'
+      ORDER BY u.version DESC, active DESC, course_title, c.item_id, l.sort_order NULLS LAST, l.id, u.position`, [dataset.id],
+  );
+  return { dataset, usages };
+}
+
 export async function renameFrozenSqlDataset(id: string, name: string) {
   const [dataset] = await query<{ name: string }>(
     "UPDATE sql_frozen_datasets SET name = $2 WHERE id = $1 RETURNING name", [id, name],

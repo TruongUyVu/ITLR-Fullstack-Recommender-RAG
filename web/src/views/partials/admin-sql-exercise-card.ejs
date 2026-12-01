@@ -1,4 +1,4 @@
-<fieldset class="admin-sql-fields" data-sql-fields data-id="<%= exercise?.id ?? '' %>">
+<fieldset class="admin-sql-fields" id="sql-draft-<%= exercise?.id ?? 'new-' + number %>" data-sql-fields data-id="<%= exercise?.id ?? '' %>">
   <legend data-sql-number>Bài tập <%= number %></legend>
   <label class="admin-field-wide">Tên bài tập SQL <span class="muted small">(tùy chọn)</span>
     <input type="text" data-sql-key="title" maxlength="150" value="<%= exercise?.title ?? '' %>">

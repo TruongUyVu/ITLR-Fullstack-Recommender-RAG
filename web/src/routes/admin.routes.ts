@@ -19,7 +19,7 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlSnapshot, listFrozenSqlDatasets, prepareFrozenSqlCases,
+import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot, listFrozenSqlDatasets, prepareFrozenSqlCases,
   renameFrozenSqlDataset, storeFrozenSqlDataset, type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
@@ -665,6 +665,27 @@ adminRouter.get("/sql-exercises/frozen", async (req, res) => {
   return res.json(await listFrozenSqlDatasets(filter.data.q.trim(), filter.data.offset));
 });
 
+adminRouter.get("/sql-exercises/frozen/:datasetId/usage", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const id = frozenDatasetId.safeParse(req.params.datasetId);
+  const result = id.success ? await getFrozenSqlDatasetUsage(id.data) : null;
+  if (!result) return res.status(404).render("error", { title: "404", message: "Không tìm thấy bộ dữ liệu đã lưu." });
+  const usages = result.usages.map((usage) => {
+    const route = "/admin/courses/" + usage.course_id + "/lessons/" + usage.lesson_id;
+    const draft = usage.version === "draft";
+    const anchor = usage.seeded ? "seeded" : usage.exercise_id ?? "new-" + usage.position;
+    return {
+      courseTitle: usage.course_title, lessonTitle: usage.lesson_title,
+      exerciseTitle: usage.exercise_title || "Bài tập " + usage.position,
+      position: usage.position, seeded: usage.seeded,
+      state: draft ? "Bản nháp" : usage.active ? "Đang chấm" : "Đã lưu · Chưa hiển thị",
+      href: draft ? route + "/edit#sql-draft-" + anchor
+        : route + "/preview?version=published#sql-preview-" + usage.lesson_id + "-" + anchor,
+    };
+  });
+  return res.render("admin-frozen-sql-usage", { title: "Bài SQL dùng bộ ẩn", dataset: result.dataset, usages });
+});
+
 adminRouter.post("/sql-exercises/frozen/:datasetId/name", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const id = frozenDatasetId.safeParse(req.params.datasetId);
@@ -854,9 +875,9 @@ async function renderLessonEditor(res: Response, course: NonNullable<Awaited<Ret
   });
 }
 
-function editableLesson(lesson: ManagedLesson) {
+function editableLesson(lesson: ManagedLesson, publishedOnly = false) {
   const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
-  const values: LessonDraft = lesson.draft_content ?? {
+  const values: LessonDraft = (!publishedOnly && lesson.draft_content) || {
     title: lesson.title, markdown: lesson.body_markdown || "",
     url: lesson.youtube_id ? "https://youtu.be/" + lesson.youtube_id : "",
     sqlExercises: editableSqlExercises(lesson.sql_exercise),
@@ -935,25 +956,31 @@ function renderContentPreview(
   course: NonNullable<Awaited<ReturnType<typeof findCatalogItem>>>,
   lessons: ManagedLesson[],
   singleLesson = false,
+  publishedOnly = false,
 ) {
-  const draft = { ...course, ...course.draft_content };
+  const draft = publishedOnly ? course : { ...course, ...course.draft_content };
   const previewCourse = { ...draft, title: draft.title || "Khóa học chưa đặt tên" };
   const previewLessons = lessons.map((lesson) => {
-    const values = editableLesson(lesson);
+    const values = editableLesson(lesson, publishedOnly);
+    const seeded = getSeededSqlExercise(lesson.sql_fixture_key);
     const reading = lesson.sql_fixture_key || values.sqlExercises?.length
       ? splitSqlLessonAnswer(values.markdown).lesson : values.markdown;
+    const exercises = (values.sqlExercises ?? []).map(({ id, title, prompt, guidance, hints }, index) => ({
+      anchor: id ?? "new-" + (index + 1),
+      title: title || "Bài tập " + (index + 1), prompt, guidance, hints: splitSqlExerciseHints(hints),
+    }));
+    if (seeded && !exercises.length) exercises.push({ anchor: "seeded", title: seeded.title, prompt: seeded.prompt,
+      guidance: seeded.guidance, hints: seeded.hints });
     return {
       id: lesson.id, title: values.title || "Bài học chưa đặt tên", html: renderMd(reading),
       youtubeId: parseYouTubeId(values.url), state: lesson.publication_state, approved: lesson.approved,
       hasDraft: Boolean(lesson.draft_content),
-      sqlExercises: (values.sqlExercises ?? []).map(({ title, prompt, guidance, hints }, i) => ({
-        title: title || "Bài tập " + (i + 1), prompt, guidance, hints: splitSqlExerciseHints(hints),
-      })),
+      sqlExercises: exercises,
     };
   });
   res.set("Cache-Control", "private, no-store").render("admin-content-preview", {
-    title: singleLesson ? "Xem trước bài học" : "Xem trước khóa học",
-    course: previewCourse, resourceLink: courseResourceLink(previewCourse.link), lessons: previewLessons, singleLesson,
+    title: publishedOnly ? "Bài học đã lưu" : singleLesson ? "Xem trước bài học" : "Xem trước khóa học",
+    course: previewCourse, resourceLink: courseResourceLink(previewCourse.link), lessons: previewLessons, singleLesson, publishedOnly,
   });
 }
 
@@ -971,7 +998,7 @@ adminRouter.get("/courses/:id/preview", async (req, res) => {
 
 adminRouter.get("/courses/:id/lessons/:lessonId/preview", async (req, res) => {
   const item = await findManagedLesson(req, res);
-  if (item) renderContentPreview(res, item.course, [item.lesson], true);
+  if (item) renderContentPreview(res, item.course, [item.lesson], true, req.query.version === "published");
 });
 
 adminRouter.post("/courses/:id/lessons/:lessonId/hide", async (req, res) => {

@@ -14,7 +14,7 @@
   <%- include('admin-sql-exercise', { exercises: values.sqlExercises ?? [] }) %>
   <script type="module" src="/admin-sql-exercise.js?v=<%= ASSET_VER %>"></script>
 <% } else if (values.sqlRandomCaseCount !== undefined) { %>
-  <div class="admin-field-wide">
+  <div class="admin-field-wide" id="sql-draft-seeded">
     <%- include('admin-sql-random-count', { count: values.sqlRandomCaseCount, fieldName: "sqlRandomCaseCount" }) %>
     <%- include('admin-sql-frozen-cases', {
       ids: values.sqlFrozenCaseIds ?? [], seeded: true, previewUrl: seededFrozenPreviewUrl, previewSuffix: "",
