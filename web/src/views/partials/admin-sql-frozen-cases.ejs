@@ -1,5 +1,25 @@
 <div class="admin-sql-frozen-cases" data-sql-frozen-cases data-limit="<%= maxHiddenSqlCases %>"
      data-preview-url="<%= previewUrl %>" data-preview-suffix="<%= previewSuffix %>">
+  <details class="admin-sql-preview-case" data-sql-frozen-picker>
+    <summary>Chọn bộ ẩn đã lưu</summary>
+    <div class="admin-sql-frozen-actions">
+      <label>Tìm theo tên hoặc mã bộ
+        <input type="search" maxlength="100" data-frozen-search>
+      </label>
+      <button type="button" class="btn-ghost xs" data-frozen-find>Tìm</button>
+    </div>
+    <div class="admin-sql-frozen-actions" data-frozen-results hidden>
+      <label>Bộ dữ liệu đã lưu
+        <select data-frozen-choice></select>
+      </label>
+      <button type="button" class="btn-ghost xs" data-frozen-attach>Gắn bộ vào bài</button>
+    </div>
+    <div class="admin-content-actions" data-frozen-pages hidden>
+      <button type="button" class="btn-ghost xs" data-frozen-previous>Trang trước</button>
+      <button type="button" class="btn-ghost xs" data-frozen-next>Trang sau</button>
+    </div>
+    <p class="small" data-frozen-picker-status role="status"></p>
+  </details>
   <div data-sql-frozen-section <% if (!ids.length) { %>hidden<% } %>>
     <strong>Bộ ẩn cố định đã lưu</strong>
     <ul data-sql-frozen-list>

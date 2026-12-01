@@ -75,6 +75,7 @@ export async function loadUser(req: Request, res: Response, next: NextFunction):
 }
 
 const passwordChangePath = "/change-password";
+const learnerHomeFromAdmin = "/dashboard?adminAccess=denied";
 const startPaths = new Set(["/login", "/register", "/logout", "/forgot", "/reset-password", passwordChangePath, "/admin/login", "/admin/logout"]);
 const normalPath = (path: string) => path.toLowerCase().replace(/\/+$/, "") || "/";
 
@@ -84,6 +85,11 @@ export function safeNext(raw: unknown, fallback = "/dashboard"): string {
   const target = new URL(raw, base);
   if (target.origin !== base || target.pathname.startsWith("//") || startPaths.has(normalPath(target.pathname))) return fallback;
   return target.pathname + target.search + target.hash;
+}
+
+export function safeAccountNext(raw: unknown, role: AuthUser["role"], fallback = "/dashboard"): string {
+  const next = safeNext(raw, fallback);
+  return role === "user" && /^\/admin(?:[/?#]|$)/i.test(next) ? learnerHomeFromAdmin : next;
 }
 
 export function passwordChangeUrl(next: string): string {
@@ -104,7 +110,9 @@ export function enforcePasswordChange(req: Request, res: Response, next: NextFun
     return;
   }
   const fallback = req.user.role === "admin" ? "/admin" : "/dashboard";
-  res.redirect(navigation ? 302 : 303, passwordChangeUrl(safeNext(navigation ? req.originalUrl : undefined, fallback)));
+  res.redirect(navigation ? 302 : 303, passwordChangeUrl(safeAccountNext(
+    navigation ? req.originalUrl : undefined, req.user.role, fallback,
+  )));
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -120,6 +128,12 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   if (req.user?.role === "admin") return next();
   if (!req.user) return requireAuth(req, res, next);
   const message = "Chức năng này dành cho tài khoản quản trị.";
+  if (req.baseUrl.toLowerCase() === "/admin" && (req.method === "GET" || req.method === "HEAD") &&
+      !/^\/sql-exercises(?:\/|$)/i.test(req.path) &&
+      req.get("accept")?.includes("text/html") && req.accepts(["html", "json"]) === "html") {
+    res.set("Cache-Control", "private, no-store").redirect(302, learnerHomeFromAdmin);
+    return;
+  }
   if (req.originalUrl.startsWith("/api/")) {
     res.status(403).json({ error: message });
     return;

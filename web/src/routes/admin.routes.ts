@@ -5,7 +5,7 @@ import multer from "multer";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool, query } from "../db/pool";
-import { clearAuthCookie, requireAdmin } from "../middleware/auth";
+import { clearAuthCookie, requireAdmin, safeAccountNext } from "../middleware/auth";
 import { closeUserStreams } from "../services/realtime";
 import { newPasswordSchema } from "../services/password";
 import { parseYouTubeId } from "../services/social";
@@ -19,7 +19,7 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlSnapshot, prepareFrozenSqlCases,
+import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlSnapshot, listFrozenSqlDatasets, prepareFrozenSqlCases,
   renameFrozenSqlDataset, storeFrozenSqlDataset, type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
@@ -99,7 +99,7 @@ function adminDestination(value: unknown) {
 
 adminRouter.get("/login", (req, res) => {
   const next = adminDestination(req.query.next);
-  res.redirect(req.user ? next : "/login?next=" + encodeURIComponent(next));
+  res.redirect(req.user ? safeAccountNext(next, req.user.role) : "/login?next=" + encodeURIComponent(next));
 });
 
 adminRouter.use(requireAdmin);
@@ -653,6 +653,17 @@ adminRouter.post("/sql-exercises/random-preview/save/:id", async (req, res) => {
 
 const frozenDatasetId = z.string().uuid();
 const frozenDatasetName = boundedText("tên bộ dữ liệu", 100, true);
+const frozenLibraryQuery = z.object({
+  q: boundedText("từ khóa", 100).default(""),
+  offset: z.string().regex(/^\d{1,9}$/).transform(Number).default("0"),
+});
+
+adminRouter.get("/sql-exercises/frozen", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const filter = frozenLibraryQuery.safeParse(req.query);
+  if (!filter.success) return res.status(400).json({ error: "Từ khóa hoặc trang kết quả không hợp lệ." });
+  return res.json(await listFrozenSqlDatasets(filter.data.q.trim(), filter.data.offset));
+});
 
 adminRouter.post("/sql-exercises/frozen/:datasetId/name", async (req, res) => {
   res.set("Cache-Control", "private, no-store");

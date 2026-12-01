@@ -4,7 +4,7 @@ import { z } from "zod";
 import { query } from "../db/pool";
 import {
   passwordChangeUrl,
-  safeNext,
+  safeAccountNext,
   signAccountToken,
   findTokenAccount,
   setAuthCookie,
@@ -65,7 +65,7 @@ authRouter.post("/register", authLimiter, async (req, res) => {
 });
 
 authRouter.get("/login", (req, res) => {
-  if (req.user) return res.redirect(safeNext(req.query.next));
+  if (req.user) return res.redirect(safeAccountNext(req.query.next, req.user.role));
   res.render("auth/login", {
     title: "Đăng nhập",
     errors: [],
@@ -103,7 +103,7 @@ authRouter.post("/login", authLimiter, async (req, res) => {
     });
   }
   setAuthCookie(res, signAccountToken(u.id, u.password_hash, "session"));
-  const nextUrl = safeNext(req.body?.next, u.must_change_password && u.role === "admin" ? "/admin" : "/dashboard");
+  const nextUrl = safeAccountNext(req.body?.next, u.role, u.must_change_password && u.role === "admin" ? "/admin" : "/dashboard");
   res.redirect(u.must_change_password ? passwordChangeUrl(nextUrl) : nextUrl);
 });
 
@@ -224,12 +224,14 @@ function requiredPasswordView(res: Response, next: string, error = "") {
 
 authRouter.get("/change-password", requireAuth, (req, res) => {
   if (!req.user!.mustChangePassword) return res.redirect("/account#doi-mat-khau");
-  return requiredPasswordView(res, safeNext(req.query.next, req.user!.role === "admin" ? "/admin" : "/dashboard"));
+  const { role } = req.user!;
+  return requiredPasswordView(res, safeAccountNext(req.query.next, role, role === "admin" ? "/admin" : "/dashboard"));
 });
 
 authRouter.post("/change-password", requireAuth, authLimiter, async (req, res) => {
   if (!req.user!.mustChangePassword) return res.redirect(303, "/account#doi-mat-khau");
-  const next = safeNext(req.body?.next, req.user!.role === "admin" ? "/admin" : "/dashboard");
+  const { role } = req.user!;
+  const next = safeAccountNext(req.body?.next, role, role === "admin" ? "/admin" : "/dashboard");
   const parsed = changeSchema.safeParse(req.body);
   if (!parsed.success) return requiredPasswordView(res, next, parsed.error.issues.map(i => i.message).join(" · "));
   const result = await replaceOwnPassword(req.user!.id, parsed.data);

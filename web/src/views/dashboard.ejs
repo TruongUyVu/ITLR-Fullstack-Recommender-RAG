@@ -5,6 +5,10 @@
   <p>Xem nội dung đã lưu, theo dõi tiến độ và tìm nội dung học tiếp.</p>
 </header>
 
+<% if (adminAccessDenied) { %>
+  <p class="alert" role="status">Đường dẫn vừa mở dành cho quản trị viên. Bạn có thể tiếp tục học tại đây hoặc <a href="/search">khám phá khóa học</a>.</p>
+<% } %>
+
 <nav class="chips learning-jump" aria-label="Mục học tập">
   <a class="chip" href="#da-luu">Đã lưu</a>
   <a class="chip" href="#tien-do">Tiến độ</a>

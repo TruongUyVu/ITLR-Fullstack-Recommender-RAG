@@ -30,6 +30,20 @@ export async function frozenSqlDatasetNames(ids: string[]) {
   return Object.fromEntries(datasets.map(({ id, name }) => [id, name]));
 }
 
+export async function listFrozenSqlDatasets(search: string, offset: number) {
+  const pageSize = 25;
+  const rows = await query<{ id: string; name: string | null }>(
+    `SELECT id, name FROM sql_frozen_datasets
+      WHERE $1 = '' OR strpos(lower(name), lower($1)) > 0 OR starts_with(id::text, lower($1))
+      ORDER BY lower(name) NULLS LAST, id LIMIT $2 OFFSET $3`, [search, pageSize + 1, offset],
+  );
+  return {
+    datasets: rows.slice(0, pageSize),
+    previousOffset: offset ? Math.max(0, offset - pageSize) : null,
+    nextOffset: rows.length > pageSize ? offset + pageSize : null,
+  };
+}
+
 export async function renameFrozenSqlDataset(id: string, name: string) {
   const [dataset] = await query<{ name: string }>(
     "UPDATE sql_frozen_datasets SET name = $2 WHERE id = $1 RETURNING name", [id, name],

@@ -536,6 +536,9 @@ body.admin-shell::before {
 .admin-sql-frozen-cases li { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .admin-sql-frozen-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .admin-sql-frozen-actions label { flex: 1 1 220px; min-width: 0; }
+.admin-sql-frozen-cases [data-sql-frozen-picker] { margin-bottom: 8px; }
+.admin-sql-frozen-cases [data-sql-frozen-picker] > div { margin-top: 8px; }
+.admin-sql-frozen-cases [data-sql-frozen-picker] > [hidden] { display: none; }
 .admin-sql-frozen-cases [data-frozen-output] { margin-top: 8px; }
 .admin-sql-preview-case h4 { margin-top: 12px; }
 .admin-sql-preview-case h5 { margin: 8px 0 4px; overflow-wrap: anywhere; }

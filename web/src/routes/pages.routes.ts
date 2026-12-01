@@ -248,7 +248,9 @@ pagesRouter.get("/courses/:id", async (req, res) => {
 
 pagesRouter.get("/dashboard", requireAuth, async (req, res) => {
   const study = await getStudy(req.user!.id);
-  res.render("dashboard", { title: "Học tập của tôi", ...study });
+  res.render("dashboard", {
+    title: "Học tập của tôi", ...study, adminAccessDenied: req.user!.role === "user" && req.query.adminAccess === "denied",
+  });
 });
 
 pagesRouter.get("/blog", requireAdmin, async (req, res) => {

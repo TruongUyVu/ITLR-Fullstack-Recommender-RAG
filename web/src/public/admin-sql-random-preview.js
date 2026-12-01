@@ -27,6 +27,7 @@ export function setupFrozenSqlCases(container, otherFixedCount, onChange = () =>
     section.hidden = !saved.length;
     if (field) field.value = JSON.stringify(saved);
     onChange();
+    refreshPicker();
   }
   const closePreviews = new WeakMap();
 
@@ -106,21 +107,121 @@ export function setupFrozenSqlCases(container, otherFixedCount, onChange = () =>
   answerField?.addEventListener("input", () => {
     for (const item of list.children) closePreviews.get(item)();
   });
-  return {
-    ids, hasSpace,
-    add(id) {
-      if (ids().includes(id)) return true;
-      if (!hasSpace()) return false;
-      const item = template.content.firstElementChild.cloneNode(true);
-      item.dataset.frozenId = id;
-      item.querySelector("[data-frozen-name]").placeholder = "Bộ đã lưu " + id.slice(0, 8);
-      register(item);
-      list.append(item);
-      listStatus.hidden = true;
-      update();
-      return true;
-    },
-  };
+  function add(id, savedName = "") {
+    if (ids().includes(id)) return true;
+    if (!hasSpace()) return false;
+    const item = template.content.firstElementChild.cloneNode(true);
+    item.dataset.frozenId = id;
+    const name = item.querySelector("[data-frozen-name]");
+    name.placeholder = "Bộ đã lưu " + id.slice(0, 8);
+    name.value = savedName ?? "";
+    register(item);
+    list.append(item);
+    listStatus.hidden = true;
+    update();
+    return true;
+  }
+
+  const frozen = { ids, hasSpace, add };
+  const refreshPicker = setupFrozenLibrary(container.querySelector("[data-sql-frozen-picker]"), frozen);
+  return frozen;
+}
+
+function setupFrozenLibrary(picker, frozen) {
+  const search = picker.querySelector("[data-frozen-search]");
+  const find = picker.querySelector("[data-frozen-find]");
+  const results = picker.querySelector("[data-frozen-results]");
+  const choice = picker.querySelector("[data-frozen-choice]");
+  const attach = picker.querySelector("[data-frozen-attach]");
+  const pages = picker.querySelector("[data-frozen-pages]");
+  const previous = picker.querySelector("[data-frozen-previous]");
+  const next = picker.querySelector("[data-frozen-next]");
+  const status = picker.querySelector("[data-frozen-picker-status]");
+  let datasets = [];
+  let nextOffset = null;
+  let previousOffset = null;
+  let searchTerm = "";
+  let active;
+
+  function showChoices() {
+    if (!picker.open) return;
+    const selected = choice.value;
+    const attached = new Set(frozen.ids());
+    const placeholder = element("option", "Chọn bộ dữ liệu");
+    placeholder.value = "";
+    choice.replaceChildren(placeholder, ...datasets.map(({ id, name }) => {
+      const label = (name ? name + " · " : "Bộ chưa đặt tên · ") + id.slice(0, 8);
+      const option = element("option", attached.has(id) ? label + " · Đã gắn" : label);
+      option.value = id;
+      option.disabled = attached.has(id);
+      return option;
+    }));
+    if (!attached.has(selected) && datasets.some(({ id }) => id === selected)) choice.value = selected;
+    attach.disabled = !choice.value;
+  }
+
+  async function loadPage(term, start) {
+    active?.abort();
+    const request = new AbortController();
+    active = request;
+    status.textContent = "Đang tải bộ dữ liệu đã lưu…";
+    results.hidden = true;
+    pages.hidden = true;
+    try {
+      const query = new URLSearchParams({ q: term, offset: String(start) });
+      const response = await fetch("/admin/sql-exercises/frozen?" + query, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
+      });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (active !== request || !picker.isConnected) return;
+      datasets = data.datasets;
+      nextOffset = data.nextOffset;
+      previousOffset = data.previousOffset;
+      searchTerm = term;
+      choice.value = "";
+      showChoices();
+      results.hidden = !datasets.length;
+      pages.hidden = previousOffset === null && nextOffset === null;
+      previous.disabled = previousOffset === null;
+      next.disabled = nextOffset === null;
+      status.textContent = datasets.length ? "" : "Không tìm thấy bộ dữ liệu đã lưu.";
+    } catch {
+      if (active === request) status.textContent = "Chưa tải được danh sách. Hãy thử lại.";
+    } finally {
+      if (active === request) active = undefined;
+    }
+  }
+
+  picker.addEventListener("toggle", () => {
+    if (picker.open) void loadPage(search.value.trim(), 0);
+    else {
+      active?.abort();
+      active = undefined;
+    }
+  });
+  find.addEventListener("click", () => void loadPage(search.value.trim(), 0));
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    find.click();
+  });
+  previous.addEventListener("click", () => {
+    if (previousOffset !== null) void loadPage(searchTerm, previousOffset);
+  });
+  next.addEventListener("click", () => {
+    if (nextOffset !== null) void loadPage(searchTerm, nextOffset);
+  });
+  choice.addEventListener("change", () => { attach.disabled = !choice.value; });
+  attach.addEventListener("click", () => {
+    const dataset = datasets.find(({ id }) => id === choice.value);
+    if (!dataset) return;
+    status.textContent = frozen.add(dataset.id, dataset.name)
+      ? "Đã gắn vào bản đang soạn. Lưu nháp hoặc xuất bản để lưu thay đổi."
+      : "Đã đủ số bộ ẩn cố định. Hãy bỏ một bộ nếu muốn thay thế.";
+  });
+  return showChoices;
 }
 
 function renderCase(result, open, save) {
