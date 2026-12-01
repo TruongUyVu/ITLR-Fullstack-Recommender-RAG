@@ -19,7 +19,7 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+import { frozenDeletionHistoryTimeZone, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
   listFrozenDatasetDeletions, listFrozenSqlDatasets, prepareFrozenSqlCases,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
@@ -669,19 +669,46 @@ adminRouter.get("/sql-exercises/frozen", async (req, res) => {
 });
 
 const deletionHistoryPage = z.string().regex(/^[1-9]\d{0,6}$/).transform(Number).default("1");
+const deletionHistoryDate = (message: string) => z.string().date(message)
+  .refine((value) => !value.startsWith("0000-"), message).or(z.literal("")).default("");
+const deletionHistoryFilters = z.object({
+  name: boundedText("Tên bộ", 100).default("").transform(formText),
+  admin: boundedText("Tên hoặc email quản trị viên", 254).default("").transform(formText),
+  from: deletionHistoryDate("Ngày bắt đầu không hợp lệ."),
+  to: deletionHistoryDate("Ngày kết thúc không hợp lệ."),
+}).refine(({ from, to }) => !from || !to || from <= to, {
+  message: "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.",
+});
 const deletionTime = new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh", hourCycle: "h23",
+  dateStyle: "short", timeStyle: "medium", timeZone: frozenDeletionHistoryTimeZone, hourCycle: "h23",
 });
 
 adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const page = deletionHistoryPage.safeParse(req.query.page);
   if (!page.success) return res.status(400).render("error", { title: "Lịch sử xóa bộ ẩn", message: "Số trang không hợp lệ." });
-  const { deletions, hasNextPage } = await listFrozenDatasetDeletions(page.data, PAGE_SIZE);
+  const parsed = deletionHistoryFilters.safeParse(req.query);
+  const title = "Lịch sử xóa bộ ẩn";
+  if (!parsed.success) return res.status(400).render("admin-frozen-sql-history", {
+    title, entries: [], page: page.data, previousUrl: null, nextUrl: null,
+    filters: {
+      name: formText(req.query.name).slice(0, 100), admin: formText(req.query.admin).slice(0, 254),
+      from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
+    },
+    error: parsed.error.issues[0].code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : parsed.error.issues[0].message,
+  });
+  const filters = parsed.data;
+  const { deletions, hasNextPage } = await listFrozenDatasetDeletions(filters, page.data, PAGE_SIZE);
   const entries = deletions.map((deletion) => ({
     ...deletion, timestamp: deletion.deleted_at.toISOString(), localTime: deletionTime.format(deletion.deleted_at),
   }));
-  return res.render("admin-frozen-sql-history", { title: "Lịch sử xóa bộ ẩn", entries, page: page.data, hasNextPage });
+  const search = Object.entries(filters).filter(([, value]) => value);
+  const pageUrl = (number: number) => "?" + new URLSearchParams([...search, ["page", String(number)]]).toString();
+  return res.render("admin-frozen-sql-history", {
+    title, entries, page: page.data, filters, error: "",
+    previousUrl: page.data > 1 ? pageUrl(page.data - 1) : null,
+    nextUrl: hasNextPage ? pageUrl(page.data + 1) : null,
+  });
 });
 
 async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {

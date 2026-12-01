@@ -133,12 +133,21 @@ interface FrozenDatasetDeletion {
   deleted_at: Date;
 }
 
-export async function listFrozenDatasetDeletions(page: number, pageSize: number) {
+export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
+
+export async function listFrozenDatasetDeletions(
+  { name, admin, from, to }: { name: string; admin: string; from: string; to: string },
+  page: number, pageSize: number,
+) {
   const rows = await query<FrozenDatasetDeletion>(
     `SELECT dataset_id, dataset_name, deleted_by_name, deleted_by_email, deleted_at
        FROM sql_frozen_dataset_deletions
-      ORDER BY deleted_at DESC, dataset_id DESC LIMIT $1 OFFSET $2`,
-    [pageSize + 1, (page - 1) * pageSize],
+      WHERE ($1 = '' OR strpos(lower(coalesce(dataset_name, 'Bộ chưa đặt tên')), lower($1)) > 0)
+        AND ($2 = '' OR strpos(lower(deleted_by_name), lower($2)) > 0 OR strpos(lower(deleted_by_email), lower($2)) > 0)
+        AND ($3::date IS NULL OR deleted_at >= ($3::date::timestamp AT TIME ZONE $5::text))
+        AND ($4::date IS NULL OR deleted_at < (($4::date + 1)::timestamp AT TIME ZONE $5::text))
+      ORDER BY deleted_at DESC, dataset_id DESC LIMIT $6 OFFSET $7`,
+    [name, admin, from || null, to || null, frozenDeletionHistoryTimeZone, pageSize + 1, (page - 1) * pageSize],
   );
   return { deletions: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
 }
