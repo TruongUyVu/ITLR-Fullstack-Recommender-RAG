@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable, type SqlDisplayResult } from "./sql-grader";
+import { frozenSqlDatasetsExist, prepareFrozenSqlCases, type FrozenSqlCase } from "./sql-frozen-datasets";
 
 const referenceLimit = 160000;
 const maxExercises = 12;
 export const maxHiddenSqlCases = 5;
+export const frozenSqlCaseIdsInput = z.array(z.string().uuid().transform((value) => value.toLowerCase()))
+  .max(maxHiddenSqlCases).refine((ids) => new Set(ids).size === ids.length);
 export const maxRandomSqlCases = 5;
 export const randomSqlCaseCountInput = z.number().int().min(0).max(maxRandomSqlCases);
 const cell = z.string().max(referenceLimit).nullable();
@@ -36,6 +39,7 @@ export interface SqlExerciseDraft {
   setup: string;
   hiddenSetup?: string;
   hiddenSetups?: string[];
+  frozenCaseIds?: string[];
   randomEnabled?: boolean;
   randomCaseCount?: number;
   randomSetup?: string;
@@ -60,6 +64,7 @@ export interface PublishedSqlExercise extends PublicSqlExercise {
   hiddenSetup?: string;
   hiddenReference?: SqlComparisonData;
   hiddenCases?: SqlHiddenCase[];
+  frozenCases?: FrozenSqlCase[];
   randomEnabled?: boolean;
   randomCaseCount?: number;
   randomSetup?: string;
@@ -85,7 +90,8 @@ export function editableSqlExercises(exercises: PublishedSqlExercise[] | null): 
   return (exercises ?? []).map((exercise) => {
     const { id, title, prompt, guidance = "", setup, answer, hints, hiddenSetup, hiddenCases, randomSetup } = exercise;
     const hiddenSetups = hiddenCases?.map((item) => item.setup) ?? (hiddenSetup ? [hiddenSetup] : []);
-    return { id, title, prompt, guidance, setup, hiddenSetups, randomCaseCount: randomSqlCaseCount(exercise),
+    return { id, title, prompt, guidance, setup, hiddenSetups, frozenCaseIds: exercise.frozenCases?.map((item) => item.id),
+      randomCaseCount: randomSqlCaseCount(exercise),
       randomSetup, answer, hints: hints.join("\n") };
   });
 }
@@ -94,7 +100,8 @@ export const splitSqlExerciseHints = (text: string) => text.split(/\r?\n/).map((
 
 type PendingExercise = Omit<PublishedSqlExercise, "id"> & { id: number | null };
 type ReferenceCheck = { actual?: SqlDisplayResult; error: string } |
-  { actual?: SqlDisplayResult; reference: SqlComparisonData; hiddenCases: SqlHiddenCase[]; hiddenCount: number };
+  { actual?: SqlDisplayResult; reference: SqlComparisonData; hiddenCases: SqlHiddenCase[]; frozenCases: FrozenSqlCase[];
+    hiddenCount: number };
 const sqlText = (limit: number) => z.string().trim().max(limit).refine((value) => !value.includes("\u0000"));
 export const randomSqlPreviewCount = randomSqlCaseCountInput.min(1);
 export const sqlRandomPreviewInput = z.object({
@@ -115,6 +122,7 @@ export const sqlReferenceInput = z.object({
   setup: sqlText(16000),
   hiddenSetup: sqlText(16000).optional(),
   hiddenSetups: z.array(sqlText(16000)).max(maxHiddenSqlCases).optional(),
+  frozenCaseIds: frozenSqlCaseIdsInput.default([]),
   randomEnabled: z.boolean().optional(),
   randomCaseCount: randomSqlCaseCountInput.optional(),
   randomSetup: sqlText(16000).default(""),
@@ -122,10 +130,14 @@ export const sqlReferenceInput = z.object({
 }).transform(normalizeHiddenSetups);
 
 export async function checkSqlExerciseReference(
-  { setup, hiddenSetups, randomCaseCount: count, randomSetup, answer }: z.infer<typeof sqlReferenceInput>, previous?: PublishedSqlExercise,
+  { setup, hiddenSetups, frozenCaseIds, randomCaseCount: count, randomSetup, answer }: z.infer<typeof sqlReferenceInput>,
+  previous?: PublishedSqlExercise,
 ): Promise<ReferenceCheck> {
   if (!answer) return { error: "Nhập câu SQL đáp án trước khi chạy thử." };
-  if ((!hiddenSetups.length && count === 0) || hiddenSetups.some((value) => !value)) {
+  if (hiddenSetups.length + frozenCaseIds.length > maxHiddenSqlCases) {
+    return { error: "Mỗi bài SQL hỗ trợ tối đa " + maxHiddenSqlCases + " bộ ẩn cố định." };
+  }
+  if ((!hiddenSetups.length && !frozenCaseIds.length && count === 0) || hiddenSetups.some((value) => !value)) {
     return { error: "Nhập đầy đủ SQL cho ít nhất một bộ dữ liệu kiểm tra ẩn." };
   }
   if (count > 0 && !randomSetup) return { error: "Nhập SQL tạo dữ liệu ngẫu nhiên hoặc chọn số bộ là 0." };
@@ -162,9 +174,14 @@ export async function checkSqlExerciseReference(
     hiddenCases.push({ setup: caseSetup, reference: expected });
     if (!differsFromSample && (await compareSqlExercise(reference, expected)).state === "different") differsFromSample = true;
   }
+  const frozen = await prepareFrozenSqlCases(frozenCaseIds, answer, previous?.frozenCases);
+  if (!frozen.cases) return { actual, error: frozen.error };
+  for (const item of frozen.cases) {
+    if (!differsFromSample && (await compareSqlExercise(reference, item.reference)).state === "different") differsFromSample = true;
+  }
   if (count > 0) {
     if (previous && randomSqlCaseCount(previous) >= count && previous.randomSetup === randomSetup &&
-        (differsFromSample || !publishedSqlHiddenCases(previous).length)) {
+        (differsFromSample || (!publishedSqlHiddenCases(previous).length && !previous.frozenCases?.length))) {
       differsFromSample = true;
     } else {
       const draws = Math.max(count, 2);
@@ -187,7 +204,7 @@ export async function checkSqlExerciseReference(
   if (!differsFromSample) {
     return { actual, error: "Ít nhất một bộ dữ liệu ẩn phải cho kết quả khác dữ liệu mẫu để phát hiện đáp án ghi sẵn." };
   }
-  return { actual, reference, hiddenCases, hiddenCount: hiddenCases.length + count };
+  return { actual, reference, hiddenCases, frozenCases: frozen.cases, hiddenCount: hiddenCases.length + frozen.cases.length + count };
 }
 
 const draftInput = z.object({
@@ -196,12 +213,13 @@ const draftInput = z.object({
   setup: z.string(), hiddenSetup: z.string().optional(),
   randomEnabled: z.boolean().optional(), randomCaseCount: randomSqlCaseCountInput.optional(), randomSetup: z.string().default(""),
   hiddenSetups: z.array(z.string()).max(maxHiddenSqlCases).optional(), answer: z.string(), hints: z.string(),
+  frozenCaseIds: frozenSqlCaseIdsInput.default([]),
 }).transform(normalizeHiddenSetups);
 
 async function prepareSqlExercise(
   draft: z.infer<typeof draftInput>, publish: boolean, previous: PublishedSqlExercise | undefined,
 ): Promise<{ exercise?: PendingExercise; error?: string }> {
-  const { hiddenSetups, hints: hintText, ...fieldsToSave } = draft;
+  const { hiddenSetups, frozenCaseIds, hints: hintText, ...fieldsToSave } = draft;
   const fields = [
     [draft.title, "Tên bài tập SQL", 150],
     [draft.prompt, "Đề bài SQL", 4000], [draft.guidance ?? "", "Hướng dẫn viết câu lệnh SQL", 1600],
@@ -216,6 +234,10 @@ async function prepareSqlExercise(
   if (hints.length > 3 || hints.some((hint) => hint.length > 500)) {
     return { error: "Nhập tối đa 3 gợi ý, mỗi gợi ý một dòng và tối đa 500 ký tự." };
   }
+  if (hiddenSetups.length + frozenCaseIds.length > maxHiddenSqlCases) {
+    return { error: "Mỗi bài SQL hỗ trợ tối đa " + maxHiddenSqlCases + " bộ ẩn cố định." };
+  }
+  if (!await frozenSqlDatasetsExist(frozenCaseIds)) return { error: "Bộ dữ liệu cố định đã lưu không còn khả dụng." };
   if (!publish) return {};
   if (!draft.prompt.trim() || !draft.answer.trim()) {
     return { error: "Nhập đề bài và câu SQL đáp án trước khi xuất bản." };
@@ -226,13 +248,14 @@ async function prepareSqlExercise(
   try {
     const randomSetup = draft.randomSetup.trim();
     const checked = await checkSqlExerciseReference({
-      setup, hiddenSetups: hiddenSetups.map((value) => value.trim()), randomCaseCount: draft.randomCaseCount, randomSetup, answer,
+      setup, hiddenSetups: hiddenSetups.map((value) => value.trim()), frozenCaseIds,
+      randomCaseCount: draft.randomCaseCount, randomSetup, answer,
     }, sameSample);
     if ("error" in checked) return { error: checked.error };
-    const { reference, hiddenCases } = checked;
+    const { reference, hiddenCases, frozenCases } = checked;
     // Hidden cases affect new submissions. Keep credit already awarded for the same exercise.
     const version = sameSample?.version ?? randomUUID();
-    return { exercise: { ...fieldsToSave, setup, answer, randomSetup, hints, reference, hiddenCases, version } };
+    return { exercise: { ...fieldsToSave, setup, answer, randomSetup, hints, reference, hiddenCases, frozenCases, version } };
   } catch (error) {
     if (error instanceof SqlGraderUnavailable) return { error: error.message };
     throw error;

@@ -4,7 +4,8 @@ import { pool, query } from "../db/pool";
 import { requireAuth } from "../middleware/auth";
 import { findLessonSqlLab } from "../services/sql-lab";
 import { sqlExerciseReference } from "../services/sql-lab-reference";
-import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
+import { executeFrozenLabSql, executeLabSql, executeRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
+import { getFrozenSqlSnapshot } from "../services/sql-frozen-datasets";
 import { getSqlLessonActivity, setLessonCompletion, withCourseProgress } from "../services/lesson-progress";
 import { compareSqlExercise, randomSqlCaseCount } from "../services/sql-exercise";
 
@@ -103,8 +104,9 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
   const changed = "Bài tập đã được cập nhật. Tải lại trang để dùng dữ liệu mới.";
   if (!exercise) return res.status(409).json({ error: changed });
   const randomCount = randomSqlCaseCount(exercise);
+  const frozen = exercise.frozenCases ?? [];
   const randomSetup = randomCount > 0 ? (exercise.randomSetup ?? "") : null;
-  if (randomSetup === "" || (!exercise.hiddenCases.length && !randomSetup)) {
+  if (randomSetup === "" || (!exercise.hiddenCases.length && !frozen.length && !randomSetup)) {
     return res.status(503).json({ error: "Bài tập đang chờ quản trị viên bổ sung bộ dữ liệu kiểm tra ẩn." });
   }
 
@@ -122,6 +124,13 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
       const expected = dataset.reference ?? await sqlExerciseReference(exercise, index, dataset.setup);
       if ((await compareSqlExercise(expected, result.comparisonData)).state === "correct") passedDatasets += 1;
     }
+    for (const item of frozen) {
+      const snapshot = await getFrozenSqlSnapshot(item.id);
+      if (!snapshot) return res.status(503).json({ error: "Chưa đối chiếu được bài tập SQL. Hãy thử lại hoặc báo quản trị viên." });
+      const result = await executeFrozenLabSql(snapshot, sql);
+      if (!result.actual.error && result.comparisonData?.length &&
+          (await compareSqlExercise(item.reference, result.comparisonData)).state === "correct") passedDatasets += 1;
+    }
     if (randomSetup) {
       for (let index = 0; index < randomCount; index++) {
         const result = await executeRandomLabSql(randomSetup, exercise.answer, sql);
@@ -131,7 +140,7 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
         }
       }
     }
-    const counts = { passed: passedDatasets, total: datasets.length + randomCount };
+    const counts = { passed: passedDatasets, total: datasets.length + frozen.length + randomCount };
     if (passedDatasets < counts.total) {
       return res.json({ comparison: { state: "failed", datasets: counts } });
     }
@@ -144,6 +153,7 @@ sqlLabRouter.post("/lessons/:id/sql-check", requireAuth, async (req, res) => {
       if (current?.courseId !== courseId || !currentExercise ||
           randomSqlCaseCount(currentExercise) !== randomCount ||
           (randomCount > 0 && currentExercise.randomSetup !== randomSetup) ||
+          JSON.stringify((currentExercise.frozenCases ?? []).map(({ id }) => id)) !== JSON.stringify(frozen.map(({ id }) => id)) ||
           currentExercise.hiddenCases.length !== exercise.hiddenCases.length ||
           currentExercise.hiddenCases.some((item, index) => item.setup !== exercise.hiddenCases[index].setup)) return null;
       await client.query(

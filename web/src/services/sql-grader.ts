@@ -27,7 +27,7 @@ type RandomSqlResult =
 
 type RandomSqlPreview =
   | { state: "preview"; tables: { schema: string; name: string; sample: DisplayTable }[];
-      tableCount: number; answer: SqlDisplayResult; archive?: string; csvError?: "answer" | "large" | "unavailable" }
+      tableCount: number; answer: SqlDisplayResult; snapshot?: string; archive?: string; csvError?: "answer" | "large" | "unavailable" }
   | { state: "invalid-setup" | "temporary-setup" | "large-setup" };
 
 export class SqlGraderUnavailable extends Error {
@@ -37,7 +37,7 @@ export class SqlGraderUnavailable extends Error {
 }
 
 async function callSqlGrader<T>(
-  endpoint: "/run" | "/random" | "/random-preview", body: object, timeout: number, cancelled?: AbortSignal,
+  endpoint: "/run" | "/random" | "/random-preview" | "/frozen", body: object, timeout: number, cancelled?: AbortSignal,
 ): Promise<T> {
   const origin = process.env.SQL_GRADER_URL || "http://127.0.0.1:8091";
   const deadline = AbortSignal.timeout(timeout);
@@ -63,6 +63,9 @@ export function executeLabSql(setup: string, sql: string): Promise<SqlRunResult>
   return callSqlGrader("/run", { setup, sql }, 15000);
 }
 
+export function executeFrozenLabSql(snapshot: Buffer, sql: string): Promise<SqlRunResult> {
+  return callSqlGrader("/frozen", { snapshot: snapshot.toString("base64"), sql }, 15000);
+}
 export function executeRandomLabSql(setup: string, referenceSql: string, sql?: string): Promise<RandomSqlResult> {
   return callSqlGrader("/random", { setup, referenceSql, sql }, 30000);
 }

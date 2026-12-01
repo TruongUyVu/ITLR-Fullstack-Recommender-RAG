@@ -137,8 +137,9 @@ export function getSeededSqlExercise(key: string | null, randomCaseCount = 1): S
 export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lessonId: number) {
   const { rows: [lesson] } = await client.query<{
     course_id: number; sql_fixture_key: string | null; sql_random_case_count: number | null; sql_exercise: PublishedSqlExercise[] | null;
+    sql_frozen_cases: PublishedSqlExercise["frozenCases"] | null;
   }>(
-    "SELECT l.course_id, l.sql_fixture_key, l.sql_random_case_count, l.sql_exercise " +
+    "SELECT l.course_id, l.sql_fixture_key, l.sql_random_case_count, l.sql_exercise, l.sql_frozen_cases " +
     "FROM lessons l JOIN courses c ON c.item_id = l.course_id " +
     "WHERE l.id = $1 AND l.approved AND l.publication_state = 'published' AND c.publication_state = 'published' " +
     "FOR SHARE OF l, c", [lessonId],
@@ -147,7 +148,7 @@ export async function findLessonSqlLab(client: Pick<PoolClient, "query">, lesson
   const seeded = getSeededSqlExercise(lesson.sql_fixture_key, lesson.sql_random_case_count ?? undefined);
   const exercises = lesson.sql_exercise?.length
     ? lesson.sql_exercise.map((exercise) => ({ ...exercise, hiddenCases: publishedSqlHiddenCases(exercise) }))
-    : seeded ? [seeded] : [];
+    : seeded ? [{ ...seeded, frozenCases: lesson.sql_frozen_cases ?? [] }] : [];
   if (!exercises.length) return null;
   return { courseId: lesson.course_id, exercises, exampleIds: exercises.map(({ id }) => id) };
 }

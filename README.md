@@ -342,6 +342,8 @@ Trong trang soạn bài, quản trị viên có thể bấm **Xem trước các 
 
 Nút **Tải CSV (ZIP)** trên từng bộ xuất một tệp CSV cho mỗi bảng đầu vào và mỗi bảng kết quả đáp án từ chính lượt xem trước đó. Các tệp dùng UTF-8 và chứa đầy đủ dòng, cột và giá trị. Gói có giới hạn 8 MiB CSV hoặc 128 tệp. Tài khoản quản trị viên đã tạo phần xem trước có thể tải trong tối đa 15 phút.
 
+Trong từng bộ xem trước, bấm **Lưu thành bộ ẩn cố định** để giữ nguyên các bảng, dữ liệu và cấu trúc trước khi chạy câu đáp án. Sau đó chọn **Lưu nháp** hoặc **Xuất bản** để gắn bộ vào bài. Bộ đã lưu tham gia chấm từ lần xuất bản tiếp theo và tính vào giới hạn năm bộ ẩn cố định. Số bộ ngẫu nhiên vẫn do trường **Số bộ ẩn ngẫu nhiên** điều khiển. Dữ liệu bộ đã lưu nằm trong bản sao lưu máy chủ và chỉ quản trị viên được lưu từ lượt xem trước của mình.
+
 
 ---
 

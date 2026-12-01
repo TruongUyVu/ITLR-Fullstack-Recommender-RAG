@@ -106,9 +106,10 @@ async function readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError)
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
   const { executeSql, displayResult, readSqlResult, sqlExecutionError } = await import("../public/sql-lab-result.mjs");
-  const { setup, sql, referenceSql, previewRandom, sandbox } = workerData;
+  const { setup, sql, referenceSql, previewRandom, frozenSnapshot, sandbox } = workerData;
   const options = {
-    ...memoryOptions, pgliteWasmModule: sandbox.module, loadDataDir: sandbox.snapshot,
+    ...memoryOptions, pgliteWasmModule: sandbox.module,
+    loadDataDir: frozenSnapshot ? new Blob([Buffer.from(frozenSnapshot, "base64")]) : sandbox.snapshot,
   };
   function bounded(result) {
     const canonical = result.error ? null : canonicalResults(result.tables);
@@ -124,6 +125,7 @@ async function execute() {
       const answer = await readPreviewAnswer(referenceSql, snapshotOptions, readSqlResult, sqlExecutionError);
       return parentPort.postMessage({
         state: "preview", ...data.preview, answer: displayResult(answer, previewLimits), ...await csv.finish(answer),
+        ...(!answer.error && answer.tables.length ? { snapshot: Buffer.from(await data.snapshot.arrayBuffer()).toString("base64") } : {}),
       });
     }
     const referenceResult = await executeSql(PGlite, "", referenceSql, snapshotOptions);

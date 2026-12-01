@@ -3,6 +3,7 @@ const { join } = require("node:path");
 const { Worker } = require("node:worker_threads");
 
 const maxBodyBytes = 128 * 1024;
+const maxFrozenSnapshotChars = 16 * 1024 * 1024;
 const maxRunning = 2;
 const timeoutMs = 12000;
 const randomTimeoutMs = 27000;
@@ -79,13 +80,14 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") return json(res, sandbox ? 200 : 503, { ok: !!sandbox });
   const previewRandom = req.url === "/random-preview";
   const random = previewRandom || req.url === "/random";
-  if (req.method !== "POST" || (!random && req.url !== "/run")) return json(res, 404, { error: "Not found" });
+  const frozen = req.url === "/frozen";
+  if (req.method !== "POST" || (!random && !frozen && req.url !== "/run")) return json(res, 404, { error: "Not found" });
   if (!sandbox) return json(res, 503, { error: "Dịch vụ thực hành SQL đang khởi động." });
   const chunks = [];
   let bytes = 0;
   req.on("data", (chunk) => {
     bytes += chunk.length;
-    if (bytes <= maxBodyBytes) chunks.push(chunk);
+    if (bytes <= maxBodyBytes + (frozen ? maxFrozenSnapshotChars : 0)) chunks.push(chunk);
     else {
       json(res, 413, { error: "Dữ liệu SQL vượt giới hạn." });
       req.destroy();
@@ -96,14 +98,18 @@ const server = http.createServer((req, res) => {
     let input;
     try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
     const validQuery = (sql) => typeof sql === "string" && sql.length <= 8000 && sql.trim() && !sql.includes("\0");
-    if (typeof input?.setup !== "string" || input.setup.length > 16000 || input.setup.includes("\0") ||
+    const validSetup = frozen
+      ? typeof input?.snapshot === "string" && input.snapshot.length > 0 && input.snapshot.length <= maxFrozenSnapshotChars
+      : typeof input?.setup === "string" && input.setup.length <= 16000 && !input.setup.includes("\0");
+    if (!validSetup ||
         (random && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
         (previewRandom && input.sql !== undefined) ||
         ((!random || input?.sql !== undefined) && !validQuery(input?.sql))) {
       return json(res, 400, { error: "Câu SQL không hợp lệ." });
     }
     if (running >= maxRunning) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
-    try { execute(res, { setup: input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined, previewRandom }); }
+    try { execute(res, { setup: frozen ? "" : input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined,
+      previewRandom, frozenSnapshot: frozen ? input.snapshot : undefined }); }
     catch {
       running -= 1;
       json(res, 503, { error: "Chưa thể chạy SQL lúc này." });

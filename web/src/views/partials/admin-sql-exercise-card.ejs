@@ -28,6 +28,7 @@
       <% }); %>
     </div>
     <template data-sql-hidden-template><%- include('admin-sql-hidden-case', { setup: "", number: 1 }) %></template>
+    <%- include('admin-sql-frozen-cases', { ids: exercise?.frozenCaseIds ?? [], seeded: false }) %>
     <% const randomCaseCount = exercise?.randomCaseCount ?? (exercise?.randomEnabled ? 1 : 0); %>
     <%- include('admin-sql-random-count', { count: randomCaseCount, fieldName: null }) %>
     <div data-sql-random-field <% if (randomCaseCount === 0) { %>hidden<% } %>>

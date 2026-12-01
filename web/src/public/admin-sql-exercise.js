@@ -1,5 +1,5 @@
 const { renderResults } = await import("./sql-lab-ui.mjs" + new URL(import.meta.url).search);
-const { attachRandomSqlPreview } = await import("./admin-sql-random-preview.js" + new URL(import.meta.url).search);
+const { attachRandomSqlPreview, setupFrozenSqlCases } = await import("./admin-sql-random-preview.js" + new URL(import.meta.url).search);
 
 for (const panel of document.querySelectorAll("[data-sql-author]")) {
   const form = panel.closest("form");
@@ -15,15 +15,16 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
     const id = entry.card.dataset.id;
     const randomCaseCount = Number(entry.randomCount.value);
     const setups = [...entry.cases.querySelectorAll("[data-sql-hidden-setup]")].map((input) => input.value.trim());
-    const hiddenSetups = randomCaseCount > 0 && setups.every((setup) => !setup) ? [] : setups;
+    const frozenCaseIds = entry.frozen.ids();
+    const hiddenSetups = (randomCaseCount > 0 || frozenCaseIds.length) && setups.every((setup) => !setup) ? [] : setups;
     return { id: id === "" ? null : Number(id), ...Object.fromEntries(
       Object.entries(entry.fields).map(([key, input]) => [key, input.value.trim()]),
-    ), hiddenSetups, randomCaseCount };
+    ), hiddenSetups, frozenCaseIds, randomCaseCount };
   }
 
   function referenceInput(entry) {
-    const { setup, hiddenSetups, randomCaseCount, randomSetup, answer } = read(entry);
-    return JSON.stringify({ setup, hiddenSetups, randomCaseCount, randomSetup, answer });
+    const { setup, hiddenSetups, frozenCaseIds, randomCaseCount, randomSetup, answer } = read(entry);
+    return JSON.stringify({ setup, hiddenSetups, frozenCaseIds, randomCaseCount, randomSetup, answer });
   }
 
   async function verify(entry) {
@@ -88,12 +89,15 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
       randomField.hidden = entry.randomCount.value === "0";
       resetVerification();
     });
+    entry.frozen = setupFrozenSqlCases(card.querySelector("[data-sql-frozen-cases]"),
+      () => [...entry.cases.querySelectorAll("[data-sql-hidden-setup]")].filter((input) => input.value.trim()).length,
+      () => { labelCases(); resetVerification(); });
     const resetRandomPreview = attachRandomSqlPreview(card.querySelector("[data-sql-random-preview]"),
       [entry.randomCount, entry.fields.randomSetup, entry.fields.answer], () => ({
         randomCaseCount: Number(entry.randomCount.value),
         randomSetup: entry.fields.randomSetup.value.trim(),
         answer: entry.fields.answer.value.trim(),
-      }));
+      }), entry.frozen);
     entry.cases.addEventListener("input", resetVerification);
     const addCase = card.querySelector("[data-sql-hidden-add]");
     const caseTemplate = card.querySelector("[data-sql-hidden-template]");
@@ -103,7 +107,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
         item.querySelector("[data-sql-hidden-label]").textContent = "Bộ dữ liệu ẩn " + (index + 1);
         item.querySelector("[data-sql-hidden-remove]").setAttribute("aria-label", "Gỡ bộ dữ liệu ẩn " + (index + 1));
       }
-      addCase.disabled = cases.length >= maxHidden;
+      addCase.disabled = cases.length + entry.frozen.ids().length >= maxHidden;
     }
     addCase.addEventListener("click", () => {
       const item = caseTemplate.content.firstElementChild.cloneNode(true);
