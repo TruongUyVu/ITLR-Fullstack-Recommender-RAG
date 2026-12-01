@@ -27,7 +27,7 @@ type RandomSqlResult =
 
 type RandomSqlPreview =
   | { state: "preview"; tables: { schema: string; name: string; sample: DisplayTable }[];
-      tableCount: number; answer: SqlDisplayResult }
+      tableCount: number; answer: SqlDisplayResult; archive?: string; csvError?: "answer" | "large" | "unavailable" }
   | { state: "invalid-setup" | "temporary-setup" | "large-setup" };
 
 export class SqlGraderUnavailable extends Error {

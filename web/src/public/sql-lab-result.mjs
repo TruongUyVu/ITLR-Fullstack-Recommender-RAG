@@ -12,19 +12,27 @@ function displayValue(value, type, limit) {
   return text.length > limit ? text.slice(0, limit) + "…" : text;
 }
 
+export async function readSqlResult(db, sql, options) {
+  const results = await db.exec(sql, { ...options, rowMode: "array" });
+  return {
+    tables: results.filter((result) => result.fields.length > 0),
+    affectedRows: results.filter((result) => !result.fields.length)
+      .reduce((total, result) => total + (result.affectedRows || 0), 0),
+  };
+}
+
+export function sqlExecutionError(error) {
+  return { error: String(error?.message || error).slice(0, 800), code: error?.code, position: Number(error?.position) || undefined };
+}
+
 export async function executeSql(PGlite, setup, sql, options = { dataDir: "memory://" }) {
   let db;
   try {
     db = await PGlite.create(options);
     if (setup) await db.exec(setup);
-    const results = await db.exec(sql, { rowMode: "array" });
-    return {
-      tables: results.filter((result) => result.fields.length > 0),
-      affectedRows: results.filter((result) => !result.fields.length)
-        .reduce((total, result) => total + (result.affectedRows || 0), 0),
-    };
+    return await readSqlResult(db, sql);
   } catch (error) {
-    return { error: String(error?.message || error).slice(0, 800), code: error?.code, position: Number(error?.position) || undefined };
+    return sqlExecutionError(error);
   } finally {
     if (db) await db.close().catch(() => {});
   }

@@ -3,6 +3,7 @@ const { readFile } = require("node:fs/promises");
 const { join, dirname } = require("node:path");
 const { randomInt } = require("node:crypto");
 const { PGlite } = require("@electric-sql/pglite");
+const { createPreviewCsv, maxCsvFiles } = require("./preview-csv.cjs");
 
 const memoryOptions = { dataDir: "memory://" };
 const maxRandomSnapshotBytes = 12 * 1024 * 1024;
@@ -20,7 +21,7 @@ async function bootstrap() {
   }
 }
 
-async function readPreviewTables(db, displayResult) {
+async function readPreviewTables(db, displayResult, csv) {
   await db.exec("BEGIN READ ONLY");
   try {
     const { rows: tables } = await db.query(
@@ -31,10 +32,10 @@ async function readPreviewTables(db, displayResult) {
         WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
           AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
         ORDER BY n.nspname, c.relname LIMIT $1`,
-      [previewLimits.tables],
+      [maxCsvFiles + 1],
     );
     const data = [];
-    for (const table of tables) {
+    for (const table of tables.slice(0, previewLimits.tables)) {
       const { rows: columns } = await db.query(
         `SELECT pg_catalog.quote_ident(attname) AS name, count(*) OVER ()::int AS total
            FROM pg_catalog.pg_attribute
@@ -52,13 +53,22 @@ async function readPreviewTables(db, displayResult) {
       sample.rowCount = sample.rows.length;
       data.push({ schema: table.schema, name: table.name, sample });
     }
+    if (tables.length > maxCsvFiles) csv.limit();
+    try {
+      for (const [index, table] of tables.entries()) {
+        if (!csv.available) break;
+        await csv.addInput(db, table, index);
+      }
+    } catch {
+      csv.fail();
+    }
     return { tables: data, tableCount: tables[0]?.total ?? 0 };
   } finally {
     await db.exec("ROLLBACK");
   }
 }
 
-async function randomSnapshot(setup, options, displayPreview) {
+async function randomSnapshot(setup, options, displayPreview, csv) {
   const db = await PGlite.create(options);
   try {
     const precision = 2 ** 47;
@@ -69,7 +79,7 @@ async function randomSnapshot(setup, options, displayPreview) {
     );
     if (tables.temporary) return { state: "temporary-setup" };
     await db.exec("CHECKPOINT");
-    const preview = displayPreview ? await readPreviewTables(db, displayPreview) : undefined;
+    const preview = csv ? await readPreviewTables(db, displayPreview, csv) : undefined;
     const snapshot = await db.dumpDataDir();
     if (snapshot.size > maxRandomSnapshotBytes) return { state: "large-setup" };
     return { snapshot, preview };
@@ -80,9 +90,22 @@ async function randomSnapshot(setup, options, displayPreview) {
   }
 }
 
+async function readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError) {
+  const db = await PGlite.create(options);
+  try {
+    const { rows } = await db.query("SELECT oid FROM pg_catalog.pg_type");
+    const parsers = Object.fromEntries(rows.map(({ oid }) => [oid, (value) => value]));
+    return await readSqlResult(db, sql, { parsers });
+  } catch (error) {
+    return sqlExecutionError(error);
+  } finally {
+    await db.close().catch(() => {});
+  }
+}
+
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
-  const { executeSql, displayResult } = await import("../public/sql-lab-result.mjs");
+  const { executeSql, displayResult, readSqlResult, sqlExecutionError } = await import("../public/sql-lab-result.mjs");
   const { setup, sql, referenceSql, previewRandom, sandbox } = workerData;
   const options = {
     ...memoryOptions, pgliteWasmModule: sandbox.module, loadDataDir: sandbox.snapshot,
@@ -92,14 +115,18 @@ async function execute() {
     return canonical && encodeURIComponent(JSON.stringify(canonical)).length <= comparisonPayloadLimit ? canonical : null;
   }
   if (referenceSql) {
-    const data = await randomSnapshot(setup, options, previewRandom ? displayResult : undefined);
+    const csv = previewRandom ? createPreviewCsv() : undefined;
+    const data = await randomSnapshot(setup, options, displayResult, csv);
     if (!data.snapshot) return parentPort.postMessage(data);
     // Both queries start from independent copies, including for SQL that writes rows or commits.
     const snapshotOptions = { ...options, loadDataDir: data.snapshot };
-    const referenceResult = await executeSql(PGlite, "", referenceSql, snapshotOptions);
-    if (previewRandom) {
-      return parentPort.postMessage({ state: "preview", ...data.preview, answer: displayResult(referenceResult, previewLimits) });
+    if (csv) {
+      const answer = await readPreviewAnswer(referenceSql, snapshotOptions, readSqlResult, sqlExecutionError);
+      return parentPort.postMessage({
+        state: "preview", ...data.preview, answer: displayResult(answer, previewLimits), ...await csv.finish(answer),
+      });
     }
+    const referenceResult = await executeSql(PGlite, "", referenceSql, snapshotOptions);
     const expected = bounded(referenceResult);
     if (!expected?.length) return parentPort.postMessage({ state: "invalid-reference" });
     const actual = bounded(await executeSql(PGlite, "", sql ?? referenceSql, snapshotOptions));

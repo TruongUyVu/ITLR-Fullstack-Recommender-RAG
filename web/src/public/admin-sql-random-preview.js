@@ -10,6 +10,14 @@ function renderCase(result, open) {
     return details;
   }
 
+  if (result.csvUrl) {
+    const download = element("a", "Tải CSV (ZIP)", "btn-ghost xs");
+    download.href = result.csvUrl;
+    download.setAttribute("aria-label", "Tải CSV (ZIP) cho bộ ngẫu nhiên " + result.number);
+    details.append(download);
+  } else if (result.csvError) {
+    details.append(element("p", result.csvError, "muted small"));
+  }
   details.append(element("h4", "Dữ liệu trước khi chạy đáp án"));
   for (const { schema, name, sample } of result.tables) {
     details.append(element("h5", schema + "." + name));

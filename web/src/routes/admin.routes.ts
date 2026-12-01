@@ -18,6 +18,7 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   randomSqlPreviewCount, reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlRandomPreviewInput, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
+import { getSqlPreviewDownload, storeSqlPreviewDownload } from "../services/sql-preview-downloads";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -580,7 +581,7 @@ adminRouter.post("/sql-exercises/verify", async (req, res) => {
   }
 });
 
-async function sendSqlRandomPreviews(res: Response, count: number, setup: string, answer: string) {
+async function sendSqlRandomPreviews(res: Response, owner: number, count: number, setup: string, answer: string) {
   const cancelled = new AbortController();
   res.once("close", () => cancelled.abort());
   const errors = {
@@ -588,14 +589,25 @@ async function sendSqlRandomPreviews(res: Response, count: number, setup: string
     "temporary-setup": "Dùng CREATE TABLE cho bộ ngẫu nhiên. Hãy bỏ TEMP hoặc TEMPORARY.",
     "large-setup": "Bộ dữ liệu quá lớn để xem trước. Hãy giảm số bản ghi được tạo.",
   };
+  const csvErrors = {
+    answer: "Sửa câu SQL đáp án để tải đủ dữ liệu và kết quả.",
+    large: "Bộ dữ liệu vượt giới hạn 8 MiB hoặc 128 tệp CSV. Hãy giảm kích thước dữ liệu để tải bản đầy đủ.",
+    unavailable: "Chưa tạo được tệp CSV đầy đủ. Hãy tạo lại phần xem trước.",
+  };
   try {
     const cases = [];
     for (let number = 1; number <= count; number++) {
       if (res.destroyed) return;
       const preview = await previewRandomLabSql(setup, answer, cancelled.signal);
-      cases.push(preview.state === "preview"
-        ? { number, tables: preview.tables, tableCount: preview.tableCount, answer: preview.answer }
-        : { number, error: errors[preview.state] });
+      if (preview.state !== "preview") {
+        cases.push({ number, error: errors[preview.state] });
+        continue;
+      }
+      const id = preview.archive && storeSqlPreviewDownload(owner, number, preview.archive);
+      cases.push({ number, tables: preview.tables, tableCount: preview.tableCount, answer: preview.answer,
+        ...(id ? { csvUrl: "/admin/sql-exercises/random-preview/download/" + id }
+          : { csvError: csvErrors[preview.csvError ?? "unavailable"] }),
+      });
     }
     return res.json({ cases });
   } catch (error) {
@@ -609,7 +621,17 @@ adminRouter.post("/sql-exercises/random-preview", (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const input = sqlRandomPreviewInput.safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Chọn số bộ ngẫu nhiên và nhập SQL tạo dữ liệu cùng câu SQL đáp án." });
-  return sendSqlRandomPreviews(res, input.data.randomCaseCount, input.data.randomSetup, input.data.answer);
+  return sendSqlRandomPreviews(res, req.user!.id, input.data.randomCaseCount, input.data.randomSetup, input.data.answer);
+});
+
+adminRouter.get("/sql-exercises/random-preview/download/:id", (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const id = z.string().uuid().safeParse(req.params.id);
+  const archive = id.success ? getSqlPreviewDownload(req.user!.id, id.data) : undefined;
+  if (!archive) return res.status(404).type("text").send("Tệp CSV không còn khả dụng. Hãy tạo lại phần xem trước.");
+  res.attachment("bo-ngau-nhien-" + archive.number + "-csv.zip");
+  res.set("Content-Length", String(archive.content.length));
+  return res.end(archive.content);
 });
 
 async function readLessonForm(req: Request, publish: boolean, current?: ManagedLesson) {
@@ -707,7 +729,7 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-random-preview", async (req
   if (!exercise?.randomSetup) return res.status(404).json({ error: "Bài học này chưa có bộ sinh dữ liệu cài sẵn." });
   const count = randomSqlPreviewCount.safeParse(req.body?.randomCaseCount);
   if (!count.success) return res.status(400).json({ error: "Chọn từ 1 đến " + maxRandomSqlCases + " bộ dữ liệu ngẫu nhiên để xem trước." });
-  return sendSqlRandomPreviews(res, count.data, exercise.randomSetup, exercise.answer);
+  return sendSqlRandomPreviews(res, req.user!.id, count.data, exercise.randomSetup, exercise.answer);
 });
 
 function editableLesson(lesson: ManagedLesson) {

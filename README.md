@@ -340,6 +340,8 @@ Khi xuất bản, cần ít nhất một bộ ẩn và ít nhất một bộ ph�
 
 Trong trang soạn bài, quản trị viên có thể bấm **Xem trước các bộ ẩn ngẫu nhiên** để xem các bảng dữ liệu trước khi chạy SQL và kết quả của câu đáp án cho từng bộ đang chọn. Xem trước dùng nội dung đang soạn, kể cả khi chưa lưu hoặc xuất bản. Mỗi lượt tạo các bộ riêng. Dữ liệu xem trước chỉ hiển thị trong trang quản trị và mỗi lượt chấm của học viên sẽ sinh dữ liệu mới.
 
+Nút **Tải CSV (ZIP)** trên từng bộ xuất một tệp CSV cho mỗi bảng đầu vào và mỗi bảng kết quả đáp án từ chính lượt xem trước đó. Các tệp dùng UTF-8 và chứa đầy đủ dòng, cột và giá trị. Gói có giới hạn 8 MiB CSV hoặc 128 tệp. Tài khoản quản trị viên đã tạo phần xem trước có thể tải trong tối đa 15 phút.
+
 
 ---
 

@@ -531,6 +531,7 @@ body.admin-shell::before {
   border-radius: var(--r-sm);
 }
 .admin-sql-preview-case > summary { cursor: pointer; font-weight: 650; }
+.admin-sql-preview-case > .btn-ghost { margin-top: 8px; }
 .admin-sql-preview-case h4 { margin-top: 12px; }
 .admin-sql-preview-case h5 { margin: 8px 0 4px; overflow-wrap: anywhere; }
 .admin-sql-random-preview[hidden], .admin-sql-preview-cases[hidden] { display: none; }
