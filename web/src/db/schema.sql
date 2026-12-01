@@ -187,6 +187,8 @@ CREATE TABLE IF NOT EXISTS sql_frozen_datasets (
 );
 ALTER TABLE sql_frozen_datasets ADD COLUMN IF NOT EXISTS name TEXT
   CHECK (char_length(name) BETWEEN 1 AND 100);
+-- A removed dataset retains its UUID so a retry cannot recreate it from an old preview.
+ALTER TABLE sql_frozen_datasets ALTER COLUMN snapshot DROP NOT NULL;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));

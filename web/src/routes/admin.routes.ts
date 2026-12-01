@@ -18,9 +18,10 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   randomSqlPreviewCount, reconcileSqlLessonCompletion, splitSqlExerciseHints, sqlRandomPreviewInput, sqlReferenceInput,
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
-import { getSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
+import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
 import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot, listFrozenSqlDatasets, prepareFrozenSqlCases,
-  renameFrozenSqlDataset, storeFrozenSqlDataset, type FrozenSqlCase } from "../services/sql-frozen-datasets";
+  removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
+  type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -405,6 +406,7 @@ async function renderCatalog(
     page,
     pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
     total,
+    frozenDeleted: kind === "course" && req.query.frozenDeleted === "1",
   });
 }
 adminRouter.get("/courses", (req, res) => renderCatalog(req, res, "course"));
@@ -665,7 +667,7 @@ adminRouter.get("/sql-exercises/frozen", async (req, res) => {
   return res.json(await listFrozenSqlDatasets(filter.data.q.trim(), filter.data.offset));
 });
 
-adminRouter.get("/sql-exercises/frozen/:datasetId/usage", async (req, res) => {
+async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {
   res.set("Cache-Control", "private, no-store");
   const id = frozenDatasetId.safeParse(req.params.datasetId);
   const result = id.success ? await getFrozenSqlDatasetUsage(id.data) : null;
@@ -683,7 +685,25 @@ adminRouter.get("/sql-exercises/frozen/:datasetId/usage", async (req, res) => {
         : route + "/preview?version=published#sql-preview-" + usage.lesson_id + "-" + anchor,
     };
   });
-  return res.render("admin-frozen-sql-usage", { title: "Bài SQL dùng bộ ẩn", dataset: result.dataset, usages });
+  return res.render("admin-frozen-sql-usage", { title: "Bài SQL dùng bộ ẩn", dataset: result.dataset, usages, error });
+}
+
+adminRouter.get("/sql-exercises/frozen/:datasetId/usage", (req, res) => renderFrozenSqlDatasetUsage(req, res));
+
+adminRouter.post("/sql-exercises/frozen/:datasetId/delete", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const id = frozenDatasetId.safeParse(req.params.datasetId);
+  if (!id.success) return res.status(404).render("error", { title: "404", message: "Không tìm thấy bộ dữ liệu đã lưu." });
+  if (req.body?.confirmDelete !== "yes") {
+    return renderFrozenSqlDatasetUsage(req, res.status(400), "Hãy bấm Xác nhận xóa để tiếp tục.");
+  }
+  const outcome = await removeUnusedFrozenSqlDataset(id.data);
+  if (outcome === "missing") return res.status(404).render("error", { title: "404", message: "Không tìm thấy bộ dữ liệu đã lưu." });
+  if (outcome === "in-use") {
+    return renderFrozenSqlDatasetUsage(req, res.status(409), "Bộ này vẫn còn gắn với bài SQL. Hãy gỡ khỏi các bài đang dùng trước khi xóa.");
+  }
+  removeSqlPreview(id.data.toLowerCase());
+  return res.redirect(303, "/admin/courses?frozenDeleted=1");
 });
 
 adminRouter.post("/sql-exercises/frozen/:datasetId/name", async (req, res) => {
@@ -796,13 +816,19 @@ adminRouter.post("/courses/:id/lessons", async (req, res) => {
   const input = await readLessonForm(req, publish);
   if (!input.lesson) return renderManage(req, res.status(400), "course", course, input);
   const { title, markdown, ytId, exercises } = input.lesson;
-  const assigned = await assignSqlExerciseIds(pool, exercises);
-  const [lesson] = await query<{ id: number }>(
-    `INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved, publication_state, draft_content, sql_exercise)
-     VALUES ($1,$2,$3,$4,true,$5,$6,$7) RETURNING id`,
-    [course.item_id, title || "Bài học chưa đặt tên", publish ? ytId : null, publish ? markdown : null,
-      publish ? "published" : "draft", publish ? null : input.values, assigned ? JSON.stringify(assigned) : null],
-  );
+  const lesson = await withFrozenSqlDatasets(lessonFrozenIds(input.values), async (client) => {
+    const assigned = await assignSqlExerciseIds(client, exercises);
+    const { rows: [saved] } = await client.query<{ id: number }>(
+      `INSERT INTO lessons (course_id, title, youtube_id, body_markdown, approved, publication_state, draft_content, sql_exercise)
+       VALUES ($1,$2,$3,$4,true,$5,$6,$7) RETURNING id`,
+      [course.item_id, title || "Bài học chưa đặt tên", publish ? ytId : null, publish ? markdown : null,
+        publish ? "published" : "draft", publish ? null : input.values, assigned ? JSON.stringify(assigned) : null],
+    );
+    return saved;
+  });
+  if (!lesson) return renderManage(req, res.status(409), "course", course, {
+    values: input.values, error: frozenDatasetRemovedError,
+  });
   const url = "/admin/courses/" + course.item_id;
   res.redirect(303, url + (intent === "preview" ? "/lessons/" + lesson.id + "/preview" :
     publish ? "?added=1#bai-hoc" : "?lessonDraft=1#bai-hoc"));
@@ -863,9 +889,15 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-frozen-preview/:datasetId",
   return sendFrozenPreview(res, req.params.datasetId, exercise.answer);
 });
 
-function lessonFrozenNames(values: LessonDraft) {
+const frozenDatasetRemovedError = "Có bộ ẩn cố định vừa bị xóa. Hãy bỏ bộ đó hoặc chọn bộ khác trước khi lưu.";
+
+function lessonFrozenIds(values: LessonDraft) {
   const ids = values.sqlFrozenCaseIds ?? values.sqlExercises?.flatMap(({ frozenCaseIds }) => frozenCaseIds ?? []) ?? [];
-  return frozenSqlDatasetNames([...new Set(ids)]);
+  return [...new Set(ids)];
+}
+
+function lessonFrozenNames(values: LessonDraft) {
+  return frozenSqlDatasetNames(lessonFrozenIds(values));
 }
 
 async function renderLessonEditor(res: Response, course: NonNullable<Awaited<ReturnType<typeof findCatalogItem>>>,
@@ -904,51 +936,41 @@ adminRouter.post("/courses/:id/lessons/:lessonId/edit", async (req, res) => {
   const input = await readLessonForm(req, publish, lesson);
   if (!input.lesson) return renderLessonEditor(res.status(400), course, lesson, input.values, input.error);
   const { title, markdown, ytId, exercises, sqlRandomCaseCount, sqlFrozenCases } = input.lesson;
-  const updated = publish
-    ? await publishManagedLesson(course.item_id, lesson, title, markdown, ytId, exercises, sqlRandomCaseCount, sqlFrozenCases)
-    : await query(
+  const updated = await withFrozenSqlDatasets(lessonFrozenIds(input.values), async (client) => publish
+    ? await publishManagedLesson(client, course.item_id, lesson, title, markdown, ytId, exercises, sqlRandomCaseCount, sqlFrozenCases)
+    : await client.query(
         `UPDATE lessons SET draft_content = $3, admin_edited = true,
                 publication_state = CASE WHEN NOT approved AND publication_state = 'published'
                                          THEN 'draft' ELSE publication_state END
            WHERE course_id = $1 AND id = $2 RETURNING id`,
         [course.item_id, lesson.id, input.values],
-      ).then((rows) => rows.length > 0);
+      ).then(({ rowCount }) => Boolean(rowCount)));
   if (!updated) return renderLessonEditor(res.status(409), course, lesson, input.values,
-    "Bài học đã thay đổi trong lúc lưu. Tải lại trang trước khi xuất bản.");
+    updated === undefined ? frozenDatasetRemovedError : "Bài học đã thay đổi trong lúc lưu. Tải lại trang trước khi xuất bản.");
   const url = "/admin/courses/" + course.item_id;
   res.redirect(303, url + (intent === "preview" ? "/lessons/" + lesson.id + "/preview" :
     publish ? "?lessonSaved=1#bai-hoc" : "?lessonDraft=1#bai-hoc"));
 });
 
 async function publishManagedLesson(
-  courseId: number, lesson: ManagedLesson, title: string, markdown: string | null, ytId: string | null,
+  client: PoolClient, courseId: number, lesson: ManagedLesson, title: string, markdown: string | null, ytId: string | null,
   exercises: Parameters<typeof assignSqlExerciseIds>[1], sqlRandomCaseCount: number | undefined, sqlFrozenCases: FrozenSqlCase[],
 ) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const assigned = await assignSqlExerciseIds(client, exercises);
-    const update = await client.query(
-      `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true,
-              approved = true, publication_state = 'published', draft_content = NULL, sql_exercise = $6,
-              sql_random_case_count = $9, sql_frozen_cases = $11
-         WHERE course_id = $1 AND id = $2 AND sql_exercise IS NOT DISTINCT FROM $7::jsonb
-           AND draft_content IS NOT DISTINCT FROM $8::jsonb AND sql_random_case_count IS NOT DISTINCT FROM $10::smallint
-           AND sql_frozen_cases IS NOT DISTINCT FROM $12::jsonb`,
-      [courseId, lesson.id, title, markdown, ytId, assigned ? JSON.stringify(assigned) : null,
-        lesson.sql_exercise ? JSON.stringify(lesson.sql_exercise) : null, lesson.draft_content,
-        sqlRandomCaseCount ?? null, lesson.sql_random_case_count, sqlFrozenCases.length ? JSON.stringify(sqlFrozenCases) : null,
-        lesson.sql_frozen_cases ? JSON.stringify(lesson.sql_frozen_cases) : null],
-    );
-    if (update.rowCount) await reconcileSqlLessonCompletion(client, lesson.id, assigned);
-    await client.query("COMMIT");
-    return Boolean(update.rowCount);
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  const assigned = await assignSqlExerciseIds(client, exercises);
+  const update = await client.query(
+    `UPDATE lessons SET title = $3, body_markdown = $4, youtube_id = $5, admin_edited = true,
+            approved = true, publication_state = 'published', draft_content = NULL, sql_exercise = $6,
+            sql_random_case_count = $9, sql_frozen_cases = $11
+       WHERE course_id = $1 AND id = $2 AND sql_exercise IS NOT DISTINCT FROM $7::jsonb
+         AND draft_content IS NOT DISTINCT FROM $8::jsonb AND sql_random_case_count IS NOT DISTINCT FROM $10::smallint
+         AND sql_frozen_cases IS NOT DISTINCT FROM $12::jsonb`,
+    [courseId, lesson.id, title, markdown, ytId, assigned ? JSON.stringify(assigned) : null,
+      lesson.sql_exercise ? JSON.stringify(lesson.sql_exercise) : null, lesson.draft_content,
+      sqlRandomCaseCount ?? null, lesson.sql_random_case_count, sqlFrozenCases.length ? JSON.stringify(sqlFrozenCases) : null,
+      lesson.sql_frozen_cases ? JSON.stringify(lesson.sql_frozen_cases) : null],
+  );
+  if (update.rowCount) await reconcileSqlLessonCompletion(client, lesson.id, assigned);
+  return Boolean(update.rowCount);
 }
 
 function renderContentPreview(

@@ -7,6 +7,7 @@
     <a class="btn-ghost xs" href="/admin">← Bảng quản trị</a>
   </div>
 </div>
+<% if (frozenDeleted) { %><p class="notice" role="status">Đã xóa bộ ẩn cố định.</p><% } %>
 <p class="muted small">
   <%= kind === 'course' ? 'Chọn một khóa học để thêm bài đọc hoặc video YouTube.' : 'Chọn một mục tài liệu để tải lên file tài liệu.' %>
   Cột <b>Chờ duyệt</b> là số đóng góp của người dùng đang chờ bạn phê duyệt.

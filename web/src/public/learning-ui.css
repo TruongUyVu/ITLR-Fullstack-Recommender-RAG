@@ -544,6 +544,9 @@ body.admin-shell::before {
 .admin-sql-usage-list { display: grid; gap: 8px; list-style: none; padding: 0; }
 .admin-sql-usage-list li { padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .admin-sql-usage-list p { margin: 4px 0 0; }
+.admin-frozen-delete { margin-top: 12px; }
+.admin-frozen-delete summary { cursor: pointer; width: fit-content; }
+.admin-frozen-delete form { margin-top: 8px; }
 .admin-shell [id^="sql-draft-"], .admin-shell [id^="sql-preview-"] { scroll-margin-top: 103px; }
 .admin-shell [id^="sql-draft-"]:target, .admin-shell [id^="sql-preview-"]:target { outline: 2px solid var(--brand-700); }
 .admin-sql-preview-case h4 { margin-top: 12px; }

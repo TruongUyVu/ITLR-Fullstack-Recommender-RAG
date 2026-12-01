@@ -5,8 +5,17 @@
   <a class="btn-ghost xs" href="/admin/courses">Quản lý khóa học</a>
 </div>
 <p><strong><%= dataset.name || 'Bộ chưa đặt tên' %></strong> <span class="muted small">· <%= dataset.id.slice(0, 8) %></span></p>
+<% if (error) { %><p class="alert" role="alert"><%= error %></p><% } %>
 <% if (!usages.length) { %>
   <p class="empty">Chưa có bài SQL nào dùng bộ này.</p>
+  <details class="admin-frozen-delete">
+    <summary class="btn-ghost xs danger">Xóa bộ ẩn</summary>
+    <form action="/admin/sql-exercises/frozen/<%= dataset.id %>/delete" method="post">
+      <%- include('partials/csrf') %>
+      <p>Bộ dữ liệu này sẽ bị xóa vĩnh viễn. Bạn có chắc muốn xóa không?</p>
+      <button class="btn-ghost xs danger" type="submit" name="confirmDelete" value="yes">Xác nhận xóa</button>
+    </form>
+  </details>
 <% } else { %>
   <ul class="admin-sql-usage-list">
     <% for (const usage of usages) { %>
@@ -20,6 +29,7 @@
       </li>
     <% } %>
   </ul>
+  <p class="muted small">Chỉ xóa được sau khi gỡ bộ khỏi tất cả bài SQL, kể cả bài ẩn và bản nháp.</p>
 <% } %>
 
 <%- include('partials/admin-footer') %>

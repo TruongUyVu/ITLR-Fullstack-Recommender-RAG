@@ -1,4 +1,5 @@
-import { query } from "../db/pool";
+import type { PoolClient } from "pg";
+import { pool, query } from "../db/pool";
 import { executeFrozenLabSql } from "./sql-grader";
 import type { SqlComparisonData } from "./sql-exercise";
 
@@ -12,20 +13,22 @@ export async function storeFrozenSqlDataset(id: string, owner: number, snapshot?
     await query("INSERT INTO sql_frozen_datasets (id, owner_id, snapshot) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
       [id, owner, snapshot]);
   }
-  const [saved] = await query<{ id: string }>("SELECT id FROM sql_frozen_datasets WHERE id = $1 AND owner_id = $2", [id, owner]);
+  const [saved] = await query<{ id: string }>(
+    "SELECT id FROM sql_frozen_datasets WHERE id = $1 AND owner_id = $2 AND snapshot IS NOT NULL", [id, owner],
+  );
   return saved?.id;
 }
 
 export async function frozenSqlDatasetsExist(ids: string[]): Promise<boolean> {
   if (!ids.length) return true;
-  const rows = await query("SELECT id FROM sql_frozen_datasets WHERE id = ANY($1::uuid[])", [ids]);
+  const rows = await query("SELECT id FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND snapshot IS NOT NULL", [ids]);
   return rows.length === ids.length;
 }
 
 export async function frozenSqlDatasetNames(ids: string[]) {
   if (!ids.length) return {};
   const datasets = await query<{ id: string; name: string }>(
-    "SELECT id, name FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND name IS NOT NULL", [ids],
+    "SELECT id, name FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND name IS NOT NULL AND snapshot IS NOT NULL", [ids],
   );
   return Object.fromEntries(datasets.map(({ id, name }) => [id, name]));
 }
@@ -34,7 +37,7 @@ export async function listFrozenSqlDatasets(search: string, offset: number) {
   const pageSize = 25;
   const rows = await query<{ id: string; name: string | null }>(
     `SELECT id, name FROM sql_frozen_datasets
-      WHERE $1 = '' OR strpos(lower(name), lower($1)) > 0 OR starts_with(id::text, lower($1))
+      WHERE snapshot IS NOT NULL AND ($1 = '' OR strpos(lower(name), lower($1)) > 0 OR starts_with(id::text, lower($1)))
       ORDER BY lower(name) NULLS LAST, id LIMIT $2 OFFSET $3`, [search, pageSize + 1, offset],
   );
   return {
@@ -59,7 +62,7 @@ interface FrozenSqlUsage {
 
 export async function getFrozenSqlDatasetUsage(id: string) {
   const [dataset] = await query<{ id: string; name: string | null }>(
-    "SELECT id, name FROM sql_frozen_datasets WHERE id = $1", [id],
+    "SELECT id, name FROM sql_frozen_datasets WHERE id = $1 AND snapshot IS NOT NULL", [id],
   );
   if (!dataset) return null;
   const usages = await query<FrozenSqlUsage>(
@@ -95,15 +98,67 @@ export async function getFrozenSqlDatasetUsage(id: string) {
   return { dataset, usages };
 }
 
+async function inDatasetTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    const result = await operation(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function withFrozenSqlDatasets<T>(ids: string[], write: (client: PoolClient) => Promise<T>) {
+  return inDatasetTransaction(async (client) => {
+    if (ids.length) {
+      const locked = await client.query(
+        "SELECT id FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND snapshot IS NOT NULL ORDER BY id FOR KEY SHARE", [ids],
+      );
+      if (locked.rowCount !== ids.length) return undefined;
+    }
+    return write(client);
+  });
+}
+
+export function removeUnusedFrozenSqlDataset(id: string) {
+  return inDatasetTransaction(async (client) => {
+    const locked = await client.query(
+      "SELECT id FROM sql_frozen_datasets WHERE id = $1 AND snapshot IS NOT NULL FOR UPDATE", [id],
+    );
+    if (!locked.rowCount) return "missing";
+    const [{ inUse }] = (await client.query<{ inUse: boolean }>(
+      `WITH target AS (
+         SELECT jsonb_build_array(jsonb_build_object('id', $1::text)) AS cases, jsonb_build_array($1::text) AS ids
+       )
+       SELECT EXISTS (
+         SELECT 1 FROM lessons l CROSS JOIN target
+          WHERE l.sql_frozen_cases @> target.cases
+             OR l.sql_exercise @> jsonb_build_array(jsonb_build_object('frozenCases', target.cases))
+             OR l.draft_content->'sqlFrozenCaseIds' @> target.ids
+             OR l.draft_content->'sqlExercises' @> jsonb_build_array(jsonb_build_object('frozenCaseIds', target.ids))
+       ) AS "inUse"`, [id.toLowerCase()],
+    )).rows;
+    if (inUse) return "in-use";
+    // Keep the identifier reserved while dropping the snapshot and its metadata.
+    await client.query("UPDATE sql_frozen_datasets SET snapshot = NULL, name = NULL, owner_id = NULL WHERE id = $1", [id]);
+    return "removed";
+  });
+}
+
 export async function renameFrozenSqlDataset(id: string, name: string) {
   const [dataset] = await query<{ name: string }>(
-    "UPDATE sql_frozen_datasets SET name = $2 WHERE id = $1 RETURNING name", [id, name],
+    "UPDATE sql_frozen_datasets SET name = $2 WHERE id = $1 AND snapshot IS NOT NULL RETURNING name", [id, name],
   );
   return dataset?.name;
 }
 
 export async function getFrozenSqlSnapshot(id: string): Promise<Buffer | undefined> {
-  const [dataset] = await query<{ snapshot: Buffer }>("SELECT snapshot FROM sql_frozen_datasets WHERE id = $1", [id]);
+  const [dataset] = await query<{ snapshot: Buffer }>("SELECT snapshot FROM sql_frozen_datasets WHERE id = $1 AND snapshot IS NOT NULL", [id]);
   return dataset?.snapshot;
 }
 

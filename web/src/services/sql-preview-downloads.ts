@@ -10,7 +10,7 @@ const archives = new Map<string, {
 }>();
 let used = 0;
 
-function remove(id: string) {
+export function removeSqlPreview(id: string) {
   const entry = archives.get(id);
   if (entry && archives.delete(id)) used -= entry.size;
 }
@@ -18,7 +18,7 @@ function remove(id: string) {
 function removeExpired(now: number) {
   for (const [id, entry] of archives) {
     if (entry.expires > now) break;
-    remove(id);
+    removeSqlPreview(id);
   }
 }
 
@@ -40,7 +40,7 @@ export function storeSqlPreview(owner: number, number: number, archive?: string,
   while (used + size > capacity || archives.size >= maxFiles) {
     const oldest = archives.keys().next().value;
     if (!oldest) return {};
-    remove(oldest);
+    removeSqlPreview(oldest);
   }
   const id = randomUUID();
   archives.set(id, { owner, number, content, snapshot, size, expires: now + lifetime });
