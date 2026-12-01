@@ -2,7 +2,10 @@
 
 <div class="admin-head">
   <h1 class="page-title">Bài SQL dùng bộ ẩn</h1>
-  <a class="btn-ghost xs" href="/admin/courses">Quản lý khóa học</a>
+  <div class="admin-content-actions">
+    <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history">Lịch sử xóa bộ ẩn</a>
+    <a class="btn-ghost xs" href="/admin/courses">Quản lý khóa học</a>
+  </div>
 </div>
 <p><strong><%= dataset.name || 'Bộ chưa đặt tên' %></strong> <span class="muted small">· <%= dataset.id.slice(0, 8) %></span></p>
 <% if (error) { %><p class="alert" role="alert"><%= error %></p><% } %>

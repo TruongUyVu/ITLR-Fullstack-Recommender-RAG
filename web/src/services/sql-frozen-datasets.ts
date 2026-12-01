@@ -125,12 +125,30 @@ export async function withFrozenSqlDatasets<T>(ids: string[], write: (client: Po
   });
 }
 
-export function removeUnusedFrozenSqlDataset(id: string) {
+interface FrozenDatasetDeletion {
+  dataset_id: string;
+  dataset_name: string | null;
+  deleted_by_name: string;
+  deleted_by_email: string;
+  deleted_at: Date;
+}
+
+export async function listFrozenDatasetDeletions(page: number, pageSize: number) {
+  const rows = await query<FrozenDatasetDeletion>(
+    `SELECT dataset_id, dataset_name, deleted_by_name, deleted_by_email, deleted_at
+       FROM sql_frozen_dataset_deletions
+      ORDER BY deleted_at DESC, dataset_id DESC LIMIT $1 OFFSET $2`,
+    [pageSize + 1, (page - 1) * pageSize],
+  );
+  return { deletions: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
+}
+
+export function removeUnusedFrozenSqlDataset(id: string, actor: { id: number; name: string; email: string }) {
   return inDatasetTransaction(async (client) => {
-    const locked = await client.query(
-      "SELECT id FROM sql_frozen_datasets WHERE id = $1 AND snapshot IS NOT NULL FOR UPDATE", [id],
+    const { rows: [dataset] } = await client.query<{ id: string; name: string | null }>(
+      "SELECT id, name FROM sql_frozen_datasets WHERE id = $1 AND snapshot IS NOT NULL FOR UPDATE", [id],
     );
-    if (!locked.rowCount) return "missing";
+    if (!dataset) return "missing";
     const [{ inUse }] = (await client.query<{ inUse: boolean }>(
       `WITH target AS (
          SELECT jsonb_build_array(jsonb_build_object('id', $1::text)) AS cases, jsonb_build_array($1::text) AS ids
@@ -145,7 +163,11 @@ export function removeUnusedFrozenSqlDataset(id: string) {
     )).rows;
     if (inUse) return "in-use";
     // Keep the identifier reserved while dropping the snapshot and its metadata.
-    await client.query("UPDATE sql_frozen_datasets SET snapshot = NULL, name = NULL, owner_id = NULL WHERE id = $1", [id]);
+    await client.query("UPDATE sql_frozen_datasets SET snapshot = NULL, name = NULL, owner_id = NULL WHERE id = $1", [dataset.id]);
+    await client.query(
+      `INSERT INTO sql_frozen_dataset_deletions (dataset_id, dataset_name, deleted_by_id, deleted_by_name, deleted_by_email)
+       VALUES ($1,$2,$3,$4,$5)`, [dataset.id, dataset.name, actor.id, actor.name, actor.email],
+    );
     return "removed";
   });
 }

@@ -189,6 +189,16 @@ ALTER TABLE sql_frozen_datasets ADD COLUMN IF NOT EXISTS name TEXT
   CHECK (char_length(name) BETWEEN 1 AND 100);
 -- A removed dataset retains its UUID so a retry cannot recreate it from an old preview.
 ALTER TABLE sql_frozen_datasets ALTER COLUMN snapshot DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS sql_frozen_dataset_deletions (
+  dataset_id UUID PRIMARY KEY,
+  dataset_name TEXT,
+  deleted_by_id INTEGER NOT NULL,
+  deleted_by_name TEXT NOT NULL,
+  deleted_by_email TEXT NOT NULL,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS idx_sql_frozen_dataset_deletions_recent
+  ON sql_frozen_dataset_deletions (deleted_at DESC, dataset_id DESC);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));

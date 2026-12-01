@@ -19,7 +19,8 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot, listFrozenSqlDatasets, prepareFrozenSqlCases,
+import { frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+  listFrozenDatasetDeletions, listFrozenSqlDatasets, prepareFrozenSqlCases,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
@@ -667,6 +668,22 @@ adminRouter.get("/sql-exercises/frozen", async (req, res) => {
   return res.json(await listFrozenSqlDatasets(filter.data.q.trim(), filter.data.offset));
 });
 
+const deletionHistoryPage = z.string().regex(/^[1-9]\d{0,6}$/).transform(Number).default("1");
+const deletionTime = new Intl.DateTimeFormat("vi-VN", {
+  dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh", hourCycle: "h23",
+});
+
+adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const page = deletionHistoryPage.safeParse(req.query.page);
+  if (!page.success) return res.status(400).render("error", { title: "Lịch sử xóa bộ ẩn", message: "Số trang không hợp lệ." });
+  const { deletions, hasNextPage } = await listFrozenDatasetDeletions(page.data, PAGE_SIZE);
+  const entries = deletions.map((deletion) => ({
+    ...deletion, timestamp: deletion.deleted_at.toISOString(), localTime: deletionTime.format(deletion.deleted_at),
+  }));
+  return res.render("admin-frozen-sql-history", { title: "Lịch sử xóa bộ ẩn", entries, page: page.data, hasNextPage });
+});
+
 async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {
   res.set("Cache-Control", "private, no-store");
   const id = frozenDatasetId.safeParse(req.params.datasetId);
@@ -697,7 +714,7 @@ adminRouter.post("/sql-exercises/frozen/:datasetId/delete", async (req, res) => 
   if (req.body?.confirmDelete !== "yes") {
     return renderFrozenSqlDatasetUsage(req, res.status(400), "Hãy bấm Xác nhận xóa để tiếp tục.");
   }
-  const outcome = await removeUnusedFrozenSqlDataset(id.data);
+  const outcome = await removeUnusedFrozenSqlDataset(id.data, req.user!);
   if (outcome === "missing") return res.status(404).render("error", { title: "404", message: "Không tìm thấy bộ dữ liệu đã lưu." });
   if (outcome === "in-use") {
     return renderFrozenSqlDatasetUsage(req, res.status(409), "Bộ này vẫn còn gắn với bài SQL. Hãy gỡ khỏi các bài đang dùng trước khi xóa.");

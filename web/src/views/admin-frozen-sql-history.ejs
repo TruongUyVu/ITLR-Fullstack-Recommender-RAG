@@ -1,0 +1,38 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Lịch sử xóa bộ ẩn</h1>
+  <a class="btn-ghost xs" href="/admin/courses">Quản lý khóa học</a>
+</div>
+<% if (!entries.length) { %>
+  <p class="empty"><%= page === 1 ? 'Chưa có lượt xóa nào được ghi nhận.' : 'Trang này không có lượt xóa.' %></p>
+<% } else { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">Bộ ẩn đã xóa</th>
+        <th scope="col">Quản trị viên</th>
+        <th scope="col">Thời gian xóa (giờ Việt Nam)</th>
+      </tr></thead>
+      <tbody>
+        <% for (const entry of entries) { %>
+          <tr>
+            <td><strong><%= entry.dataset_name || 'Bộ chưa đặt tên' %></strong> <span class="muted small">· <%= entry.dataset_id.slice(0, 8) %></span></td>
+            <td><%= entry.deleted_by_name %><div class="muted small"><%= entry.deleted_by_email %></div></td>
+            <td><time datetime="<%= entry.timestamp %>"><%= entry.localTime %></time></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+<% } %>
+
+<% if (page > 1 || hasNextPage) { %>
+  <nav class="admin-pager" aria-label="Trang lịch sử">
+    <% if (page > 1) { %><a class="btn-ghost xs" href="?page=<%= page - 1 %>">← Trước</a><% } %>
+    <span class="muted small">Trang <%= page %></span>
+    <% if (hasNextPage) { %><a class="btn-ghost xs" href="?page=<%= page + 1 %>">Sau →</a><% } %>
+  </nav>
+<% } %>
+
+<%- include('partials/admin-footer') %>
