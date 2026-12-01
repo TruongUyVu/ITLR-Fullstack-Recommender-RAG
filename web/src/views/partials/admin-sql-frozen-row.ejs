@@ -1,0 +1,12 @@
+<li data-frozen-id="<%= id %>">
+  <div class="admin-sql-frozen-actions">
+    <label>Tên bộ dữ liệu
+      <input type="text" maxlength="100" data-frozen-name value="<%= name ?? '' %>" placeholder="<%= id ? 'Bộ đã lưu ' + id.slice(0, 8) : '' %>">
+    </label>
+    <button type="button" class="btn-ghost xs" data-save-frozen-name>Lưu tên</button>
+    <button type="button" class="btn-ghost xs" data-view-frozen aria-expanded="false">Xem dữ liệu và đáp án</button>
+    <button type="button" class="btn-ghost xs" data-remove-frozen>Bỏ khỏi bài</button>
+  </div>
+  <p class="small" data-frozen-status role="status" hidden></p>
+  <div class="admin-sql-preview-case" data-frozen-output hidden></div>
+</li>

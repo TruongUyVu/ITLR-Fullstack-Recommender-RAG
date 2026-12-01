@@ -9,6 +9,7 @@
   <%- include('partials/admin-lesson-fields', {
     values, error, allowSql: !lesson.sql_fixture_key,
     seededSqlPreviewUrl: "/admin/courses/" + course.item_id + "/lessons/" + lesson.id + "/sql-random-preview",
+    seededFrozenPreviewUrl: "/admin/courses/" + course.item_id + "/lessons/" + lesson.id + "/sql-frozen-preview/",
     help: lesson.sql_fixture_key
       ? 'Bạn có thể sửa bài đọc, video và số bộ ẩn ngẫu nhiên của bài mẫu.'
       : 'Nhập bài đọc, link YouTube hoặc cả hai.',

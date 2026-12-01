@@ -1,35 +1,122 @@
 const { element, renderResults } = await import("./sql-lab-ui.mjs" + new URL(import.meta.url).search);
 
-export function setupFrozenSqlCases(container, otherFixedCount, onChange = () => {}) {
+async function postAdminSql(form, url, body, signal) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": form.querySelector('[name="_csrf"]').value },
+    body: JSON.stringify(body),
+    signal,
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Chưa xử lý được yêu cầu.");
+  return result;
+}
+
+export function setupFrozenSqlCases(container, otherFixedCount, onChange = () => {}, answerField) {
+  const form = container.closest("form");
+  const section = container.querySelector("[data-sql-frozen-section]");
   const list = container.querySelector("[data-sql-frozen-list]");
+  const template = container.querySelector("[data-sql-frozen-template]");
+  const listStatus = container.querySelector("[data-sql-frozen-status]");
   const limit = Number(container.dataset.limit);
   const field = container.querySelector('[name="sqlFrozenCaseIds"]');
   const ids = () => [...list.children].map((item) => item.dataset.frozenId);
   const hasSpace = () => ids().length + otherFixedCount() < limit;
   function update() {
     const saved = ids();
-    container.hidden = !saved.length;
+    section.hidden = !saved.length;
     if (field) field.value = JSON.stringify(saved);
     onChange();
   }
-  list.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove-frozen]");
-    if (!button) return;
-    button.closest("[data-frozen-id]").remove();
-    update();
+  const closePreviews = new WeakMap();
+
+  function register(item) {
+    const id = encodeURIComponent(item.dataset.frozenId);
+    const name = item.querySelector("[data-frozen-name]");
+    const save = item.querySelector("[data-save-frozen-name]");
+    const view = item.querySelector("[data-view-frozen]");
+    const status = item.querySelector("[data-frozen-status]");
+    const output = item.querySelector("[data-frozen-output]");
+    let active;
+
+    function closePreview() {
+      active?.abort();
+      active = undefined;
+      view.setAttribute("aria-expanded", "false");
+      view.textContent = "Xem dữ liệu và đáp án";
+      output.hidden = true;
+      output.replaceChildren();
+    }
+    closePreviews.set(item, closePreview);
+
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      status.hidden = false;
+      status.textContent = "Đang lưu tên…";
+      const requested = name.value;
+      try {
+        const result = await postAdminSql(form, "/admin/sql-exercises/frozen/" + id + "/name", { name: requested },
+          AbortSignal.timeout(10000));
+        if (name.value === requested) name.value = result.name;
+        status.textContent = "Đã lưu tên bộ dữ liệu.";
+      } catch (error) {
+        status.textContent = "Chưa lưu được tên. " + error.message;
+      } finally {
+        save.disabled = false;
+      }
+    });
+    name.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      save.click();
+    });
+
+    view.addEventListener("click", async () => {
+      if (view.getAttribute("aria-expanded") === "true") return closePreview();
+      const request = new AbortController();
+      active = request;
+      view.setAttribute("aria-expanded", "true");
+      view.textContent = "Đóng dữ liệu và đáp án";
+      output.hidden = false;
+      output.replaceChildren(element("p", "Đang đọc bộ đã lưu và chạy đáp án…", "muted small"));
+      try {
+        const url = container.dataset.previewUrl + id + container.dataset.previewSuffix;
+        const result = await postAdminSql(form, url, { answer: answerField?.value.trim() },
+          AbortSignal.any([request.signal, AbortSignal.timeout(32000)]));
+        if (active !== request || !item.isConnected) return;
+        output.replaceChildren();
+        appendDatasetPreview(output, result, "Kết quả câu SQL đáp án hiện tại");
+      } catch (error) {
+        if (active === request) output.replaceChildren(element("p", "Chưa xem được bộ đã lưu. " + error.message, "alert"));
+      } finally {
+        if (active === request) active = undefined;
+      }
+    });
+
+    item.querySelector("[data-remove-frozen]").addEventListener("click", () => {
+      closePreview();
+      item.remove();
+      update();
+      listStatus.hidden = false;
+      listStatus.textContent = "Đã bỏ bộ khỏi bản đang soạn. Lưu nháp hoặc xuất bản để lưu thay đổi.";
+    });
+  }
+
+  for (const item of list.children) register(item);
+  answerField?.addEventListener("input", () => {
+    for (const item of list.children) closePreviews.get(item)();
   });
   return {
     ids, hasSpace,
     add(id) {
       if (ids().includes(id)) return true;
       if (!hasSpace()) return false;
-      const item = element("li");
+      const item = template.content.firstElementChild.cloneNode(true);
       item.dataset.frozenId = id;
-      const remove = element("button", "Bỏ khỏi bài", "btn-ghost xs");
-      remove.type = "button";
-      remove.setAttribute("data-remove-frozen", "");
-      item.append(element("span", "Bộ đã lưu " + id.slice(0, 8)), remove);
+      item.querySelector("[data-frozen-name]").placeholder = "Bộ đã lưu " + id.slice(0, 8);
+      register(item);
       list.append(item);
+      listStatus.hidden = true;
       update();
       return true;
     },
@@ -65,25 +152,30 @@ function renderCase(result, open, save) {
     actions.append(button, status);
   }
   if (actions.childElementCount) details.append(actions);
-  details.append(element("h4", "Dữ liệu trước khi chạy đáp án"));
+  appendDatasetPreview(details, result, "Kết quả câu SQL đáp án");
+  return details;
+}
+
+function appendDatasetPreview(output, result, answerHeading) {
+  output.append(element("h4", "Dữ liệu trước khi chạy đáp án"));
   for (const { schema, name, sample } of result.tables) {
-    details.append(element("h5", schema + "." + name));
+    output.append(element("h5", schema + "." + name));
     const table = element("div");
     if (sample.fields.length) {
       renderResults(table, { tables: [sample], tableCount: 1, affectedRows: 0 });
     } else {
       table.append(element("p", "Bảng không có cột để hiển thị.", "muted small"));
     }
-    details.append(table);
+    output.append(table);
   }
-  if (!result.tableCount) details.append(element("p", "Không có bảng dữ liệu.", "muted small"));
+  if (!result.tableCount) output.append(element("p", "Không có bảng dữ liệu.", "muted small"));
   if (result.tableCount > result.tables.length) {
-    details.append(element("p", "Đang xem " + result.tables.length + "/" + result.tableCount + " bảng.", "muted small"));
+    output.append(element("p", "Đang xem " + result.tables.length + "/" + result.tableCount + " bảng.", "muted small"));
   }
   const answer = element("div");
-  renderResults(answer, result.answer);
-  details.append(element("h4", "Kết quả câu SQL đáp án"), answer);
-  return details;
+  if (result.answer) renderResults(answer, result.answer);
+  else answer.append(element("p", "Nhập câu SQL đáp án để xem kết quả trên bộ này.", "muted small"));
+  output.append(element("h4", answerHeading), answer);
 }
 
 export function attachRandomSqlPreview(panel, inputs, read, frozen) {

@@ -32,7 +32,7 @@ async function readPreviewTables(db, displayResult, csv) {
         WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
           AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
         ORDER BY n.nspname, c.relname LIMIT $1`,
-      [maxCsvFiles + 1],
+      [csv ? maxCsvFiles + 1 : previewLimits.tables],
     );
     const data = [];
     for (const table of tables.slice(0, previewLimits.tables)) {
@@ -53,14 +53,16 @@ async function readPreviewTables(db, displayResult, csv) {
       sample.rowCount = sample.rows.length;
       data.push({ schema: table.schema, name: table.name, sample });
     }
-    if (tables.length > maxCsvFiles) csv.limit();
-    try {
-      for (const [index, table] of tables.entries()) {
-        if (!csv.available) break;
-        await csv.addInput(db, table, index);
+    if (csv) {
+      if (tables.length > maxCsvFiles) csv.limit();
+      try {
+        for (const [index, table] of tables.entries()) {
+          if (!csv.available) break;
+          await csv.addInput(db, table, index);
+        }
+      } catch {
+        csv.fail();
       }
-    } catch {
-      csv.fail();
     }
     return { tables: data, tableCount: tables[0]?.total ?? 0 };
   } finally {
@@ -106,7 +108,7 @@ async function readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError)
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
   const { executeSql, displayResult, readSqlResult, sqlExecutionError } = await import("../public/sql-lab-result.mjs");
-  const { setup, sql, referenceSql, previewRandom, frozenSnapshot, sandbox } = workerData;
+  const { setup, sql, referenceSql, previewRandom, previewFrozen, frozenSnapshot, sandbox } = workerData;
   const options = {
     ...memoryOptions, pgliteWasmModule: sandbox.module,
     loadDataDir: frozenSnapshot ? new Blob([Buffer.from(frozenSnapshot, "base64")]) : sandbox.snapshot,
@@ -114,6 +116,17 @@ async function execute() {
   function bounded(result) {
     const canonical = result.error ? null : canonicalResults(result.tables);
     return canonical && encodeURIComponent(JSON.stringify(canonical)).length <= comparisonPayloadLimit ? canonical : null;
+  }
+  if (previewFrozen) {
+    const db = await PGlite.create(options);
+    let data;
+    try {
+      data = await readPreviewTables(db, displayResult);
+    } finally {
+      await db.close();
+    }
+    const answer = sql ? await readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError) : undefined;
+    return parentPort.postMessage({ ...data, answer: answer && displayResult(answer, previewLimits) });
   }
   if (referenceSql) {
     const csv = previewRandom ? createPreviewCsv() : undefined;

@@ -1,13 +1,15 @@
-<div class="admin-sql-frozen-cases" data-sql-frozen-cases data-limit="<%= maxHiddenSqlCases %>" <% if (!ids.length) { %>hidden<% } %>>
-  <strong>Bộ ẩn cố định đã lưu</strong>
-  <ul data-sql-frozen-list>
-    <% for (const id of ids) { %>
-      <li data-frozen-id="<%= id %>">
-        <span>Bộ đã lưu <%= id.slice(0, 8) %></span>
-        <button type="button" class="btn-ghost xs" data-remove-frozen>Bỏ khỏi bài</button>
-      </li>
-    <% } %>
-  </ul>
+<div class="admin-sql-frozen-cases" data-sql-frozen-cases data-limit="<%= maxHiddenSqlCases %>"
+     data-preview-url="<%= previewUrl %>" data-preview-suffix="<%= previewSuffix %>">
+  <div data-sql-frozen-section <% if (!ids.length) { %>hidden<% } %>>
+    <strong>Bộ ẩn cố định đã lưu</strong>
+    <ul data-sql-frozen-list>
+      <% for (const id of ids) { %>
+        <%- include('admin-sql-frozen-row', { id, name: frozenNames[id] }) %>
+      <% } %>
+    </ul>
+  </div>
+  <p class="small" data-sql-frozen-status role="status" hidden></p>
+  <template data-sql-frozen-template><%- include('admin-sql-frozen-row', { id: "", name: "" }) %></template>
   <% if (seeded) { %>
     <input type="hidden" name="sqlFrozenCaseIds" value="<%= JSON.stringify(ids) %>">
     <input type="hidden" data-sql-base-fixed-count value="<%= seededFixedCaseCount %>">

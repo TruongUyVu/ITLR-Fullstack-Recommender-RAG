@@ -91,7 +91,7 @@ for (const panel of document.querySelectorAll("[data-sql-author]")) {
     });
     entry.frozen = setupFrozenSqlCases(card.querySelector("[data-sql-frozen-cases]"),
       () => [...entry.cases.querySelectorAll("[data-sql-hidden-setup]")].filter((input) => input.value.trim()).length,
-      () => { labelCases(); resetVerification(); });
+      () => { labelCases(); resetVerification(); }, entry.fields.answer);
     const resetRandomPreview = attachRandomSqlPreview(card.querySelector("[data-sql-random-preview]"),
       [entry.randomCount, entry.fields.randomSetup, entry.fields.answer], () => ({
         randomCaseCount: Number(entry.randomCount.value),

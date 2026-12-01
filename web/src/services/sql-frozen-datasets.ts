@@ -22,6 +22,21 @@ export async function frozenSqlDatasetsExist(ids: string[]): Promise<boolean> {
   return rows.length === ids.length;
 }
 
+export async function frozenSqlDatasetNames(ids: string[]) {
+  if (!ids.length) return {};
+  const datasets = await query<{ id: string; name: string }>(
+    "SELECT id, name FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND name IS NOT NULL", [ids],
+  );
+  return Object.fromEntries(datasets.map(({ id, name }) => [id, name]));
+}
+
+export async function renameFrozenSqlDataset(id: string, name: string) {
+  const [dataset] = await query<{ name: string }>(
+    "UPDATE sql_frozen_datasets SET name = $2 WHERE id = $1 RETURNING name", [id, name],
+  );
+  return dataset?.name;
+}
+
 export async function getFrozenSqlSnapshot(id: string): Promise<Buffer | undefined> {
   const [dataset] = await query<{ snapshot: Buffer }>("SELECT snapshot FROM sql_frozen_datasets WHERE id = $1", [id]);
   return dataset?.snapshot;
