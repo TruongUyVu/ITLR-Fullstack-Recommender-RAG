@@ -1,4 +1,6 @@
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Router, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
 import multer from "multer";
@@ -20,7 +22,7 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
 import { frozenDeletionHistoryTimeZone, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
-  listFrozenDatasetDeletions, listFrozenSqlDatasets, prepareFrozenSqlCases,
+  listFrozenDatasetDeletions, listFrozenSqlDatasets, prepareFrozenSqlCases, readFrozenDatasetDeletionBatches,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
@@ -683,20 +685,24 @@ const deletionTime = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short", timeStyle: "medium", timeZone: frozenDeletionHistoryTimeZone, hourCycle: "h23",
 });
 
+function renderDeletionFilterError(req: Request, res: Response, error: z.ZodError, page = 1) {
+  const issue = error.issues[0];
+  return res.status(400).render("admin-frozen-sql-history", {
+    title: "Lịch sử xóa bộ ẩn", entries: [], page, previousUrl: null, nextUrl: null,
+    filters: {
+      name: formText(req.query.name).slice(0, 100), admin: formText(req.query.admin).slice(0, 254),
+      from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
+    },
+    error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
+  });
+}
+
 adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const page = deletionHistoryPage.safeParse(req.query.page);
   if (!page.success) return res.status(400).render("error", { title: "Lịch sử xóa bộ ẩn", message: "Số trang không hợp lệ." });
   const parsed = deletionHistoryFilters.safeParse(req.query);
-  const title = "Lịch sử xóa bộ ẩn";
-  if (!parsed.success) return res.status(400).render("admin-frozen-sql-history", {
-    title, entries: [], page: page.data, previousUrl: null, nextUrl: null,
-    filters: {
-      name: formText(req.query.name).slice(0, 100), admin: formText(req.query.admin).slice(0, 254),
-      from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
-    },
-    error: parsed.error.issues[0].code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : parsed.error.issues[0].message,
-  });
+  if (!parsed.success) return renderDeletionFilterError(req, res, parsed.error, page.data);
   const filters = parsed.data;
   const { deletions, hasNextPage } = await listFrozenDatasetDeletions(filters, page.data, PAGE_SIZE);
   const entries = deletions.map((deletion) => ({
@@ -705,10 +711,42 @@ adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   const search = Object.entries(filters).filter(([, value]) => value);
   const pageUrl = (number: number) => "?" + new URLSearchParams([...search, ["page", String(number)]]).toString();
   return res.render("admin-frozen-sql-history", {
-    title, entries, page: page.data, filters, error: "",
+    title: "Lịch sử xóa bộ ẩn", entries, page: page.data, filters, error: "",
     previousUrl: page.data > 1 ? pageUrl(page.data - 1) : null,
     nextUrl: hasNextPage ? pageUrl(page.data + 1) : null,
   });
+});
+
+function deletionCsvLine(values: string[]) {
+  return values.map((value) => {
+    // Quoted CSV fields can still be formulas when opened in a spreadsheet.
+    const text = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/u.test(value) ? "'" + value : value;
+    return '"' + text.replaceAll('"', '""') + '"';
+  }).join(",") + "\r\n";
+}
+
+adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const parsed = deletionHistoryFilters.safeParse(req.query);
+  if (!parsed.success) return renderDeletionFilterError(req, res, parsed.error);
+
+  const batches = readFrozenDatasetDeletionBatches(parsed.data);
+  try {
+    const first = await batches.next();
+    if (res.destroyed) return;
+    res.attachment("lich-su-xoa-bo-an.csv").type("text/csv; charset=utf-8");
+    async function* csv() {
+      yield "\uFEFF" + deletionCsvLine(["Tên bộ ẩn", "Quản trị viên", "Email quản trị viên", "Thời gian xóa (giờ Việt Nam)"]);
+      for (let batch = first; !batch.done; batch = await batches.next()) {
+        yield batch.value.map((entry) => deletionCsvLine([
+          entry.dataset_name || "Bộ chưa đặt tên", entry.deleted_by_name, entry.deleted_by_email, deletionTime.format(entry.deleted_at),
+        ])).join("");
+      }
+    }
+    await pipeline(Readable.from(csv(), { objectMode: false }), res);
+  } finally {
+    await batches.return();
+  }
 });
 
 async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {

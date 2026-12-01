@@ -135,21 +135,46 @@ interface FrozenDatasetDeletion {
 
 export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
 
+type FrozenDatasetDeletionFilters = { name: string; admin: string; from: string; to: string };
+
+function frozenDatasetDeletionQuery({ name, admin, from, to }: FrozenDatasetDeletionFilters) {
+  return {
+    sql: `SELECT dataset_id, dataset_name, deleted_by_name, deleted_by_email, deleted_at
+            FROM sql_frozen_dataset_deletions
+           WHERE ($1 = '' OR strpos(lower(coalesce(dataset_name, 'Bộ chưa đặt tên')), lower($1)) > 0)
+             AND ($2 = '' OR strpos(lower(deleted_by_name), lower($2)) > 0 OR strpos(lower(deleted_by_email), lower($2)) > 0)
+             AND ($3::date IS NULL OR deleted_at >= ($3::date::timestamp AT TIME ZONE $5::text))
+             AND ($4::date IS NULL OR deleted_at < (($4::date + 1)::timestamp AT TIME ZONE $5::text))
+           ORDER BY deleted_at DESC, dataset_id DESC`,
+    values: [name, admin, from || null, to || null, frozenDeletionHistoryTimeZone],
+  };
+}
+
 export async function listFrozenDatasetDeletions(
-  { name, admin, from, to }: { name: string; admin: string; from: string; to: string },
-  page: number, pageSize: number,
+  filters: FrozenDatasetDeletionFilters, page: number, pageSize: number,
 ) {
-  const rows = await query<FrozenDatasetDeletion>(
-    `SELECT dataset_id, dataset_name, deleted_by_name, deleted_by_email, deleted_at
-       FROM sql_frozen_dataset_deletions
-      WHERE ($1 = '' OR strpos(lower(coalesce(dataset_name, 'Bộ chưa đặt tên')), lower($1)) > 0)
-        AND ($2 = '' OR strpos(lower(deleted_by_name), lower($2)) > 0 OR strpos(lower(deleted_by_email), lower($2)) > 0)
-        AND ($3::date IS NULL OR deleted_at >= ($3::date::timestamp AT TIME ZONE $5::text))
-        AND ($4::date IS NULL OR deleted_at < (($4::date + 1)::timestamp AT TIME ZONE $5::text))
-      ORDER BY deleted_at DESC, dataset_id DESC LIMIT $6 OFFSET $7`,
-    [name, admin, from || null, to || null, frozenDeletionHistoryTimeZone, pageSize + 1, (page - 1) * pageSize],
-  );
+  const { sql, values } = frozenDatasetDeletionQuery(filters);
+  const rows = await query<FrozenDatasetDeletion>(sql + " LIMIT $6 OFFSET $7", [...values, pageSize + 1, (page - 1) * pageSize]);
   return { deletions: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
+}
+
+export async function* readFrozenDatasetDeletionBatches(filters: FrozenDatasetDeletionFilters) {
+  const { sql, values } = frozenDatasetDeletionQuery(filters);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query("DECLARE deletion_export NO SCROLL CURSOR FOR " + sql, values);
+    const batchSize = 256;
+    for (;;) {
+      const { rows } = await client.query<FrozenDatasetDeletion>("FETCH FORWARD " + batchSize + " FROM deletion_export");
+      if (rows.length) yield rows;
+      if (rows.length < batchSize) break;
+    }
+  } finally {
+    // Ending the read-only transaction also closes its cursor after a canceled download.
+    const closed = await client.query("ROLLBACK").then(() => true, () => false);
+    client.release(!closed);
+  }
 }
 
 export function removeUnusedFrozenSqlDataset(id: string, actor: { id: number; name: string; email: string }) {
