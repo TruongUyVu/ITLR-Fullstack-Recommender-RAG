@@ -145,11 +145,19 @@ interface FrozenHistoryExport {
   status: "started" | "completed" | "interrupted";
 }
 
-export async function listFrozenHistoryExports(page: number, pageSize: number) {
+export async function listFrozenHistoryExports(
+  { admin, from, to, status }: { admin: string; from: string; to: string; status: FrozenHistoryExport["status"] | "" },
+  page: number, pageSize: number,
+) {
   const rows = await query<FrozenHistoryExport>(
     `SELECT actor_name, actor_email, filters, requested_at, status
-       FROM sql_frozen_history_exports ORDER BY requested_at DESC, id DESC LIMIT $1 OFFSET $2`,
-    [pageSize + 1, (page - 1) * pageSize],
+       FROM sql_frozen_history_exports
+      WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
+        AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
+        AND ($3::date IS NULL OR requested_at < (($3::date + 1)::timestamp AT TIME ZONE $5::text))
+        AND ($4 = '' OR status = $4)
+      ORDER BY requested_at DESC, id DESC LIMIT $6 OFFSET $7`,
+    [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone, pageSize + 1, (page - 1) * pageSize],
   );
   return { entries: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
 }

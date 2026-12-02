@@ -4,8 +4,35 @@
   <h1 class="page-title">Nhật ký xuất CSV</h1>
   <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history">Lịch sử xóa bộ ẩn</a>
 </div>
-<% if (!entries.length) { %>
-  <p class="empty"><%= page === 1 ? 'Chưa có lượt xuất CSV được ghi nhận.' : 'Trang này không có lượt xuất.' %></p>
+<form class="admin-content-form" action="/admin/sql-exercises/frozen/history/exports" method="get" aria-label="Lọc nhật ký xuất CSV">
+  <label>Quản trị viên
+    <input type="search" name="admin" maxlength="254" placeholder="Tên hoặc email" value="<%= filters.admin %>">
+  </label>
+  <label>Trạng thái gửi
+    <select name="status">
+      <option value="">Tất cả trạng thái</option>
+      <% for (const [value, label] of Object.entries(statusLabels)) { %>
+        <option value="<%= value %>" <% if (filters.status === value) { %>selected<% } %>><%= label %></option>
+      <% } %>
+    </select>
+  </label>
+  <label>Từ ngày
+    <input type="date" name="from" value="<%= filters.from %>">
+  </label>
+  <label>Đến ngày
+    <input type="date" name="to" value="<%= filters.to %>">
+  </label>
+  <div class="admin-content-actions admin-field-wide">
+    <button type="submit" class="btn-primary">Lọc nhật ký</button>
+    <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history/exports">Xóa bộ lọc</a>
+    <span class="muted small">Khoảng ngày tính theo giờ Việt Nam, gồm cả ngày kết thúc.</span>
+  </div>
+</form>
+<% if (error) { %>
+  <p class="alert" role="alert"><%= error %></p>
+<% } else if (!entries.length) { %>
+  <p class="empty"><%= Object.values(filters).some(Boolean) ? 'Không có lượt xuất nào khớp bộ lọc.'
+    : page === 1 ? 'Chưa có lượt xuất CSV được ghi nhận.' : 'Trang này không có lượt xuất.' %></p>
 <% } else { %>
   <div class="table-wrap">
     <table class="table">
@@ -27,18 +54,18 @@
               <% if (to) { %><div>Đến ngày · <%= to %></div><% } %>
               <% if (!name && !admin && !from && !to) { %><span class="muted">Tất cả lượt xóa</span><% } %>
             </td>
-            <td><%= ({ completed: 'Đã gửi', interrupted: 'Gián đoạn', started: 'Chưa xác nhận hoàn tất' })[entry.status] %></td>
+            <td><%= statusLabels[entry.status] %></td>
           </tr>
         <% } %>
       </tbody>
     </table>
   </div>
 <% } %>
-<% if (page > 1 || hasNextPage) { %>
+<% if (previousUrl || nextUrl) { %>
   <nav class="admin-pager" aria-label="Trang nhật ký xuất">
-    <% if (page > 1) { %><a class="btn-ghost xs" href="?page=<%= page - 1 %>">← Trước</a><% } %>
+    <% if (previousUrl) { %><a class="btn-ghost xs" href="<%= previousUrl %>">← Trước</a><% } %>
     <span class="muted small">Trang <%= page %></span>
-    <% if (hasNextPage) { %><a class="btn-ghost xs" href="?page=<%= page + 1 %>">Sau →</a><% } %>
+    <% if (nextUrl) { %><a class="btn-ghost xs" href="<%= nextUrl %>">Sau →</a><% } %>
   </nav>
 <% } %>
 

@@ -678,20 +678,41 @@ adminRouter.get("/sql-exercises/frozen", async (req, res) => {
   return res.json(await listFrozenSqlDatasets(filter.data.q.trim(), filter.data.offset));
 });
 
-const deletionHistoryPage = z.string().regex(/^[1-9]\d{0,6}$/).transform(Number).default("1");
-const deletionHistoryDate = (message: string) => z.string().date(message)
+const frozenHistoryPage = z.string().regex(/^[1-9]\d{0,6}$/).transform(Number).default("1");
+const frozenHistoryDate = (message: string) => z.string().date(message)
   .refine((value) => !value.startsWith("0000-"), message).or(z.literal("")).default("");
+const frozenHistoryDateRange = {
+  from: frozenHistoryDate("Ngày bắt đầu không hợp lệ."),
+  to: frozenHistoryDate("Ngày kết thúc không hợp lệ."),
+};
+const historyDatesInOrder = ({ from, to }: { from: string; to: string }) => !from || !to || from <= to;
+const historyDateOrderError = { message: "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." };
+const historyAdminFilter = boundedText("Tên hoặc email quản trị viên", 254).default("").transform(formText);
 const deletionHistoryFilters = z.object({
   name: boundedText("Tên bộ", 100).default("").transform(formText),
-  admin: boundedText("Tên hoặc email quản trị viên", 254).default("").transform(formText),
-  from: deletionHistoryDate("Ngày bắt đầu không hợp lệ."),
-  to: deletionHistoryDate("Ngày kết thúc không hợp lệ."),
-}).refine(({ from, to }) => !from || !to || from <= to, {
-  message: "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.",
-});
+  admin: historyAdminFilter,
+  ...frozenHistoryDateRange,
+}).refine(historyDatesInOrder, historyDateOrderError);
+const exportStatusFilter = z.enum(["", "completed", "interrupted", "started"], {
+  errorMap: () => ({ message: "Chọn trạng thái gửi hợp lệ." }),
+}).default("");
+const exportHistoryFilters = z.object({
+  admin: historyAdminFilter,
+  ...frozenHistoryDateRange,
+  status: exportStatusFilter,
+}).refine(historyDatesInOrder, historyDateOrderError);
+const exportStatusLabels = {
+  completed: "Đã gửi", interrupted: "Gián đoạn", started: "Chưa xác nhận hoàn tất",
+};
 const deletionTime = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short", timeStyle: "medium", timeZone: frozenDeletionHistoryTimeZone, hourCycle: "h23",
 });
+
+function frozenHistoryPageLinks(filters: Record<string, string>, page: number, hasNextPage: boolean) {
+  const search = Object.entries(filters).filter(([, value]) => value);
+  const pageUrl = (number: number) => "?" + new URLSearchParams([...search, ["page", String(number)]]).toString();
+  return { previousUrl: page > 1 ? pageUrl(page - 1) : null, nextUrl: hasNextPage ? pageUrl(page + 1) : null };
+}
 
 function renderDeletionFilterError(req: Request, res: Response, error: z.ZodError, page = 1) {
   const issue = error.issues[0];
@@ -707,7 +728,7 @@ function renderDeletionFilterError(req: Request, res: Response, error: z.ZodErro
 
 adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
-  const page = deletionHistoryPage.safeParse(req.query.page);
+  const page = frozenHistoryPage.safeParse(req.query.page);
   if (!page.success) return res.status(400).render("error", { title: "Lịch sử xóa bộ ẩn", message: "Số trang không hợp lệ." });
   const parsed = deletionHistoryFilters.safeParse(req.query);
   if (!parsed.success) return renderDeletionFilterError(req, res, parsed.error, page.data);
@@ -716,12 +737,9 @@ adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   const entries = deletions.map((deletion) => ({
     ...deletion, timestamp: deletion.deleted_at.toISOString(), localTime: deletionTime.format(deletion.deleted_at),
   }));
-  const search = Object.entries(filters).filter(([, value]) => value);
-  const pageUrl = (number: number) => "?" + new URLSearchParams([...search, ["page", String(number)]]).toString();
   return res.render("admin-frozen-sql-history", {
     title: "Lịch sử xóa bộ ẩn", entries, page: page.data, filters, error: "",
-    previousUrl: page.data > 1 ? pageUrl(page.data - 1) : null,
-    nextUrl: hasNextPage ? pageUrl(page.data + 1) : null,
+    ...frozenHistoryPageLinks(filters, page.data, hasNextPage),
   });
 });
 
@@ -768,11 +786,28 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
 
 adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
-  const page = deletionHistoryPage.safeParse(req.query.page);
-  if (!page.success) return res.status(400).render("error", { title: "Nhật ký xuất CSV", message: "Số trang không hợp lệ." });
-  const { entries, hasNextPage } = await listFrozenHistoryExports(page.data, PAGE_SIZE);
+  const title = "Nhật ký xuất CSV";
+  const page = frozenHistoryPage.safeParse(req.query.page);
+  if (!page.success) return res.status(400).render("error", { title, message: "Số trang không hợp lệ." });
+  const parsed = exportHistoryFilters.safeParse(req.query);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const status = exportStatusFilter.safeParse(req.query.status);
+    return res.status(400).render("admin-frozen-sql-export-log", {
+      title, page: page.data, entries: [], statusLabels: exportStatusLabels, previousUrl: null, nextUrl: null,
+      filters: {
+        admin: formText(req.query.admin).slice(0, 254),
+        from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
+        status: status.success ? status.data : "",
+      },
+      error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
+    });
+  }
+  const filters = parsed.data;
+  const { entries, hasNextPage } = await listFrozenHistoryExports(filters, page.data, PAGE_SIZE);
   return res.render("admin-frozen-sql-export-log", {
-    title: "Nhật ký xuất CSV", page: page.data, hasNextPage,
+    title, page: page.data, filters, statusLabels: exportStatusLabels, error: "",
+    ...frozenHistoryPageLinks(filters, page.data, hasNextPage),
     entries: entries.map((entry) => ({
       ...entry, timestamp: entry.requested_at.toISOString(), localTime: deletionTime.format(entry.requested_at),
     })),
