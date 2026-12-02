@@ -8,6 +8,14 @@
   <label>Người xuất
     <input type="search" name="admin" maxlength="254" placeholder="Tên hoặc email" value="<%= filters.admin %>">
   </label>
+  <label>Vai trò
+    <select name="role">
+      <option value="">Tất cả vai trò</option>
+      <% for (const [value, label] of Object.entries(roleLabels)) { %>
+        <option value="<%= value %>" <% if (filters.role === value) { %>selected<% } %>><%= label %></option>
+      <% } %>
+    </select>
+  </label>
   <label>Trạng thái gửi
     <select name="status">
       <option value="">Tất cả trạng thái</option>
@@ -55,7 +63,7 @@
         <th scope="col">Số dòng dữ liệu</th>
       </tr></thead>
       <tbody>
-        <% for (const entry of entries) { const { name, admin, from, to, status, kind } = entry.filters; %>
+        <% for (const entry of entries) { const { name, admin, from, to, status, kind, role } = entry.filters; %>
           <tr>
             <td><%= entry.actor_name %><div class="muted small"><%= entry.actor_email %></div></td>
             <td><%= roleLabels[entry.actor_role] %></td>
@@ -68,7 +76,8 @@
               <% if (to) { %><div>Đến ngày · <%= to %></div><% } %>
               <% if (status) { %><div>Trạng thái gửi · <%= statusLabels[status] %></div><% } %>
               <% if (kind) { %><div>Loại tệp · <%= kindLabels[kind] %></div><% } %>
-              <% if (!name && !admin && !from && !to && !status && !kind) { %>
+              <% if (role) { %><div>Vai trò · <%= roleLabels[role] %></div><% } %>
+              <% if (!name && !admin && !from && !to && !status && !kind && !role) { %>
                 <span class="muted"><%= entry.kind === 'study_progress' ? 'Tiến độ cá nhân' : entry.kind === 'export_audit' ? 'Tất cả lượt xuất' : 'Tất cả lượt xóa' %></span>
               <% } %>
             </td>

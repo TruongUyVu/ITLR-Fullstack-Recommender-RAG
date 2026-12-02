@@ -1,0 +1,51 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Nhập thư mục tài liệu</h1>
+  <a class="btn-ghost xs" href="/admin/courses">← Khóa học</a>
+</div>
+
+<form class="admin-content-form" action="/admin/courses/import" method="post" enctype="multipart/form-data"
+      data-course-import data-extensions="<%= extensions.join(',') %>" data-max-files="<%= limits.files %>"
+      data-max-file-bytes="<%= limits.fileBytes %>" data-max-total-bytes="<%= limits.totalBytes %>">
+  <%- include('partials/csrf') %>
+  <label class="admin-field-wide">Thư mục tài liệu
+    <input type="file" name="documents" webkitdirectory multiple required aria-describedby="folder-import-help">
+  </label>
+  <p class="muted small admin-field-wide" id="folder-import-help">
+    Hỗ trợ <%= extensions.map(ext => ext.slice(1).toUpperCase()).join(', ') %>.
+    Mỗi lượt tối đa <%= limits.files %> tệp, <%= limits.fileBytes / 1048576 %> MB mỗi tệp và <%= limits.totalBytes / 1048576 %> MB tổng cộng.
+    PDF dạng ảnh cần OCR trước.
+  </p>
+  <label>Tên khóa học
+    <input type="text" name="title" maxlength="200" placeholder="Mặc định theo tên thư mục">
+  </label>
+  <label>Chuyên mục
+    <input type="text" name="category" maxlength="100" placeholder="Khóa học từ tài liệu">
+  </label>
+  <label>Cấp độ
+    <select name="level">
+      <% for (const level of levels) { %><option value="<%= level %>"><%= level %></option><% } %>
+    </select>
+  </label>
+  <p class="muted small admin-field-wide">
+    Hệ thống xếp bài theo tên thư mục con và tên tệp, dùng đề bài có sẵn hoặc thêm câu hỏi luyện tập.
+    Khóa học và các bài đều được lưu nháp để anh chị xem lại trước khi xuất bản.
+  </p>
+  <div class="admin-content-actions admin-field-wide">
+    <button type="submit" class="btn-primary" disabled>Nhập và tạo bản nháp</button>
+  </div>
+</form>
+<noscript><p class="alert">Bật JavaScript để nhập thư mục.</p></noscript>
+
+<p role="status" aria-live="polite" data-import-status></p>
+<section hidden data-import-result>
+  <div class="admin-content-actions" data-import-links></div>
+  <div hidden data-import-skipped>
+    <h2>Tệp bỏ qua</h2>
+    <ul></ul>
+  </div>
+</section>
+<script type="module" src="/admin-course-import.js?v=<%= ASSET_VER %>"></script>
+
+<%- include('partials/admin-footer') %>

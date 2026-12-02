@@ -34,6 +34,9 @@ ALTER TABLE courses ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAU
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS draft_content JSONB;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS material_import_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courses_material_import_key
+  ON courses (material_import_key) WHERE material_import_key IS NOT NULL;
 
 -- IDs below -1 are reserved for courses created in the admin panel.
 CREATE SEQUENCE IF NOT EXISTS authored_course_ids AS INTEGER

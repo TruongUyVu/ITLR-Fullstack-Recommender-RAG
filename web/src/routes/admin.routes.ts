@@ -11,6 +11,7 @@ import { csvDownloadHeaders, sendCsv } from "../services/csv-download";
 import { newPasswordSchema } from "../services/password";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
+import { courseImportExtensions, courseImportLimits, organizeCourseFolder, readCourseImportPaths } from "../services/course-folder-import";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
 import { getSeededSqlExercise, splitSqlLessonAnswer } from "../services/sql-lab";
@@ -37,6 +38,10 @@ const adminUpload = multer({
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => cb(null, DOC_EXT.has(extOf(file.originalname))),
 });
+const folderUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: courseImportLimits.fileBytes, files: courseImportLimits.files, fields: 4, fieldSize: 64 * 1024 },
+}).array("documents", courseImportLimits.files);
 const PAGE_SIZE = 40;
 const backTo = (req: { get(h: string): string | undefined }, fallback: string) =>
   req.get("referer") || fallback;
@@ -427,6 +432,12 @@ adminRouter.get("/courses/new", (_req, res) => {
   renderCourseEditor(res, null);
 });
 
+adminRouter.get("/courses/import", (_req, res) => {
+  res.render("admin-course-import", {
+    title: "Nhập thư mục tài liệu", extensions: courseImportExtensions, limits: courseImportLimits, levels: COURSE_LEVELS,
+  });
+});
+
 function readCourseForm(req: Request) {
   const link = formText(req.body?.link);
   return {
@@ -453,6 +464,31 @@ function renderCourseEditor(
   });
 }
 
+async function insertManagedCourse(
+  client: Pick<PoolClient, "query">, values: CourseDraft, publish: boolean, sourceKey: string | null = null,
+) {
+  const { title, category, level, description, instructor, topics, link } = values;
+  // Older databases may already have locally inserted negative IDs.
+  for (;;) {
+    const { rows: [course] } = await client.query<{ item_id: number; title: string }>(
+      `INSERT INTO courses (item_id, title, type, level, description, category, topics, instructor, link, platform,
+                            publication_state, draft_content, material_import_key)
+         VALUES (nextval('authored_course_ids'), $1, 'Khóa học', $2, $3, $4, $5, $6, $7, 'IT Learning', $8, $9, $10)
+       ON CONFLICT DO NOTHING RETURNING item_id, title`,
+      [title || "Khóa học chưa đặt tên", level || null, description || null, category || null,
+        topics || null, instructor || null, link || null, publish ? "published" : "draft", publish ? null : values, sourceKey],
+    );
+    if (course) return { ...course, existing: false };
+    if (sourceKey) {
+      const { rows: [existing] } = await client.query<{ item_id: number; title: string }>(
+        "SELECT item_id, COALESCE(NULLIF(draft_content->>'title', ''), title) AS title FROM courses WHERE material_import_key = $1",
+        [sourceKey],
+      );
+      if (existing) return { ...existing, existing: true };
+    }
+  }
+}
+
 adminRouter.post("/courses", async (req, res) => {
   const intent = editorIntent(req);
   const values = readCourseForm(req);
@@ -462,21 +498,59 @@ adminRouter.post("/courses", async (req, res) => {
     return renderCourseEditor(res.status(400), null, values, input.error.issues[0].message);
   }
 
-  const { title, category, level, description, instructor, topics, link } = input.data;
-  // Older databases may already have locally inserted negative IDs.
-  for (;;) {
-    const [course] = await query<{ item_id: number }>(
-      `INSERT INTO courses (item_id, title, type, level, description, category, topics, instructor, link, platform,
-                            publication_state, draft_content)
-         VALUES (nextval('authored_course_ids'), $1, 'Khóa học', $2, $3, $4, $5, $6, $7, 'IT Learning', $8, $9)
-       ON CONFLICT (item_id) DO NOTHING RETURNING item_id`,
-      [title || "Khóa học chưa đặt tên", level || null, description || null, category || null,
-        topics || null, instructor || null, link || null, publish ? "published" : "draft", publish ? null : input.data],
-    );
-    if (course) {
-      const url = "/admin/courses/" + course.item_id;
-      return res.redirect(303, url + (intent === "preview" ? "/preview" : publish ? "?created=1" : "?courseDraft=1"));
+  const course = await insertManagedCourse(pool, input.data, publish);
+  const url = "/admin/courses/" + course.item_id;
+  return res.redirect(303, url + (intent === "preview" ? "/preview" : publish ? "?created=1" : "?courseDraft=1"));
+});
+
+adminRouter.post("/courses/import", async (req, res) => {
+  const limits = courseImportLimits;
+  const sizeError = "Mỗi lượt nhập tối đa 20 tệp, 5 MB mỗi tệp và 24 MB tổng cộng.";
+  if (Number(req.get("Content-Length")) > limits.totalBytes + 128 * 1024) {
+    return res.status(413).json({ error: sizeError });
+  }
+  const uploadError = await new Promise<unknown>(resolve => folderUpload(req, res, resolve));
+  if (uploadError instanceof multer.MulterError) return res.status(413).json({ error: sizeError });
+  if (uploadError) return res.status(400).json({ error: "Không đọc được dữ liệu tải lên." });
+  const files = Array.isArray(req.files) ? req.files : [];
+  if (files.reduce((total, file) => total + file.size, 0) > limits.totalBytes) {
+    return res.status(413).json({ error: sizeError });
+  }
+  const folder = readCourseImportPaths(req.body?.paths, files);
+  if (!folder) return res.status(400).json({ error: "Hãy chọn đúng một thư mục có tài liệu." });
+  const candidateTitle = formText(req.body?.title) ||
+    folder.root.replace(/_/gu, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/u, "");
+  const { key, lessons, skipped, importedFiles } = await organizeCourseFolder(folder.paths, files);
+  if (!lessons.length) return res.status(422).json({ error: "Không có tài liệu đọc được trong thư mục.", skipped });
+  const courseInput = courseSchema.safeParse({
+    title: candidateTitle,
+    category: formText(req.body?.category) || "Khóa học từ tài liệu",
+    level: formText(req.body?.level) || COURSE_LEVELS[0],
+    description: "Khóa học được soạn từ thư mục “" + folder.root + "”, gồm " + lessons.length + " bài học.",
+    instructor: "", topics: "", link: "",
+  });
+  if (!courseInput.success) return res.status(400).json({ error: courseInput.error.issues[0].message });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const course = await insertManagedCourse(client, courseInput.data, false, key);
+    if (!course.existing) {
+      for (const [index, lesson] of lessons.entries()) {
+        await client.query(
+          `INSERT INTO lessons (course_id, title, approved, publication_state, draft_content, sort_order, added_by)
+           VALUES ($1, $2, true, 'draft', $3, $4, $5)`,
+          [course.item_id, lesson.title, lesson, index + 1, req.user!.id],
+        );
+      }
     }
+    await client.query("COMMIT");
+    res.status(course.existing ? 200 : 201).json({ course, importedFiles, lessonCount: lessons.length, skipped });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
 });
 
@@ -699,11 +773,15 @@ const exportStatusFilter = z.enum(["", "completed", "interrupted", "started"], {
 const exportKindFilter = z.enum(["", ...frozenHistoryExportKinds], {
   errorMap: () => ({ message: "Chọn loại tệp hợp lệ." }),
 }).default("");
+const exportRoleFilter = z.enum(["", "admin", "user"], {
+  errorMap: () => ({ message: "Chọn vai trò hợp lệ." }),
+}).default("");
 const exportHistoryFilters = z.object({
   admin: boundedText("Tên hoặc email người xuất", 254).default("").transform(formText),
   ...frozenHistoryDateRange,
   status: exportStatusFilter,
   kind: exportKindFilter,
+  role: exportRoleFilter,
 }).refine(historyDatesInOrder, historyDateOrderError);
 const exportStatusLabels = {
   completed: "Đã gửi", interrupted: "Gián đoạn", started: "Chưa xác nhận hoàn tất",
@@ -772,6 +850,7 @@ function renderExportFilterError(req: Request, res: Response, error: z.ZodError,
   const issue = error.issues[0];
   const status = exportStatusFilter.safeParse(req.query.status);
   const kind = exportKindFilter.safeParse(req.query.kind);
+  const role = exportRoleFilter.safeParse(req.query.role);
   return res.status(400).render("admin-frozen-sql-export-log", {
     title: "Nhật ký xuất CSV", page, entries: [], statusLabels: exportStatusLabels, kindLabels: exportKindLabels,
     roleLabels: exportRoleLabels,
@@ -781,6 +860,7 @@ function renderExportFilterError(req: Request, res: Response, error: z.ZodError,
       from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
       status: status.success ? status.data : "",
       kind: kind.success ? kind.data : "",
+      role: role.success ? role.data : "",
     },
     error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
   });
@@ -817,7 +897,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
     res, filename, readFrozenHistoryExportBatches(filters, exportId),
     ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
       "Tên bộ đã lọc", "Tên hoặc email đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
-      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò"],
+      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò", "Vai trò đã lọc"],
     (entry) => [
       entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
       entry.kind === "deletion_history" ? entry.filters.name ?? "" : "",
@@ -826,6 +906,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       entry.kind === "export_audit" && entry.filters.status ? exportStatusLabels[entry.filters.status] : "",
       entry.kind === "export_audit" && entry.filters.kind ? exportKindLabels[entry.filters.kind] : "",
       entry.row_count ?? "", exportRoleLabels[entry.actor_role],
+      entry.kind === "export_audit" && entry.filters.role ? exportRoleLabels[entry.filters.role] : "",
     ],
   ));
 });
