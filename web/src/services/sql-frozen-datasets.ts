@@ -145,21 +145,29 @@ interface FrozenHistoryExport {
   status: "started" | "completed" | "interrupted";
 }
 
-export async function listFrozenHistoryExports(
-  { admin, from, to, status }: { admin: string; from: string; to: string; status: FrozenHistoryExport["status"] | "" },
-  page: number, pageSize: number,
-) {
-  const rows = await query<FrozenHistoryExport>(
-    `SELECT actor_name, actor_email, filters, requested_at, status
-       FROM sql_frozen_history_exports
-      WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
-        AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
-        AND ($3::date IS NULL OR requested_at < (($3::date + 1)::timestamp AT TIME ZONE $5::text))
-        AND ($4 = '' OR status = $4)
-      ORDER BY requested_at DESC, id DESC LIMIT $6 OFFSET $7`,
-    [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone, pageSize + 1, (page - 1) * pageSize],
-  );
+type FrozenHistoryExportFilters = { admin: string; from: string; to: string; status: FrozenHistoryExport["status"] | "" };
+
+function frozenHistoryExportQuery({ admin, from, to, status }: FrozenHistoryExportFilters) {
+  return {
+    sql: `SELECT actor_name, actor_email, filters, requested_at, status
+            FROM sql_frozen_history_exports
+           WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
+             AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
+             AND ($3::date IS NULL OR requested_at < (($3::date + 1)::timestamp AT TIME ZONE $5::text))
+             AND ($4 = '' OR status = $4)
+           ORDER BY requested_at DESC, id DESC`,
+    values: [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone],
+  };
+}
+
+export async function listFrozenHistoryExports(filters: FrozenHistoryExportFilters, page: number, pageSize: number) {
+  const { sql, values } = frozenHistoryExportQuery(filters);
+  const rows = await query<FrozenHistoryExport>(sql + " LIMIT $6 OFFSET $7", [...values, pageSize + 1, (page - 1) * pageSize]);
   return { entries: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
+}
+
+export function readFrozenHistoryExportBatches(filters: FrozenHistoryExportFilters) {
+  return readFrozenHistoryBatches<FrozenHistoryExport>(frozenHistoryExportQuery(filters));
 }
 
 export async function recordFrozenHistoryExport(actor: { id: number; name: string; email: string }, filters: FrozenDatasetDeletionFilters) {
@@ -196,15 +204,18 @@ export async function listFrozenDatasetDeletions(
   return { deletions: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
 }
 
-export async function* readFrozenDatasetDeletionBatches(filters: FrozenDatasetDeletionFilters) {
-  const { sql, values } = frozenDatasetDeletionQuery(filters);
+export function readFrozenDatasetDeletionBatches(filters: FrozenDatasetDeletionFilters) {
+  return readFrozenHistoryBatches<FrozenDatasetDeletion>(frozenDatasetDeletionQuery(filters));
+}
+
+async function* readFrozenHistoryBatches<Row extends object>({ sql, values }: { sql: string; values: unknown[] }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");
-    await client.query("DECLARE deletion_export NO SCROLL CURSOR FOR " + sql, values);
+    await client.query("DECLARE frozen_history_csv NO SCROLL CURSOR FOR " + sql, values);
     const batchSize = 256;
     for (;;) {
-      const { rows } = await client.query<FrozenDatasetDeletion>("FETCH FORWARD " + batchSize + " FROM deletion_export");
+      const { rows } = await client.query<Row>("FETCH FORWARD " + batchSize + " FROM frozen_history_csv");
       if (rows.length) yield rows;
       if (rows.length < batchSize) break;
     }

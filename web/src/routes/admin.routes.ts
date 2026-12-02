@@ -22,7 +22,8 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
 import { finishFrozenHistoryExport, frozenDeletionHistoryTimeZone, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
-  listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases, readFrozenDatasetDeletionBatches, recordFrozenHistoryExport,
+  listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases,
+  readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches, recordFrozenHistoryExport,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
@@ -743,12 +744,33 @@ adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   });
 });
 
-function deletionCsvLine(values: string[]) {
+function frozenCsvLine(values: string[]) {
   return values.map((value) => {
     // Quoted CSV fields can still be formulas when opened in a spreadsheet.
     const text = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/u.test(value) ? "'" + value : value;
     return '"' + text.replaceAll('"', '""') + '"';
   }).join(",") + "\r\n";
+}
+
+async function sendFrozenHistoryCsv<Row>(
+  res: Response, filename: string, batches: AsyncGenerator<Row[], void>,
+  headers: string[], cells: (entry: Row) => string[],
+) {
+  try {
+    const first = await batches.next();
+    if (res.destroyed) return false;
+    res.attachment(filename).type("text/csv; charset=utf-8");
+    async function* csv() {
+      yield "\uFEFF" + frozenCsvLine(headers);
+      for (let batch = first; !batch.done; batch = await batches.next()) {
+        yield batch.value.map((entry) => frozenCsvLine(cells(entry))).join("");
+      }
+    }
+    await pipeline(Readable.from(csv(), { objectMode: false }), res);
+    return true;
+  } finally {
+    await batches.return();
+  }
 }
 
 adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => {
@@ -759,30 +781,31 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
   if (res.destroyed) return;
 
   const exportId = await recordFrozenHistoryExport(req.user!, parsed.data);
-  const batches = readFrozenDatasetDeletionBatches(parsed.data);
   let delivered = false;
   try {
-    const first = await batches.next();
-    if (res.destroyed) return;
-    res.attachment("lich-su-xoa-bo-an.csv").type("text/csv; charset=utf-8");
-    async function* csv() {
-      yield "\uFEFF" + deletionCsvLine(["Tên bộ ẩn", "Quản trị viên", "Email quản trị viên", "Thời gian xóa (giờ Việt Nam)"]);
-      for (let batch = first; !batch.done; batch = await batches.next()) {
-        yield batch.value.map((entry) => deletionCsvLine([
-          entry.dataset_name || "Bộ chưa đặt tên", entry.deleted_by_name, entry.deleted_by_email, deletionTime.format(entry.deleted_at),
-        ])).join("");
-      }
-    }
-    await pipeline(Readable.from(csv(), { objectMode: false }), res);
-    delivered = true;
+    delivered = await sendFrozenHistoryCsv(
+      res, "lich-su-xoa-bo-an.csv", readFrozenDatasetDeletionBatches(parsed.data),
+      ["Tên bộ ẩn", "Quản trị viên", "Email quản trị viên", "Thời gian xóa (giờ Việt Nam)"],
+      (entry) => [entry.dataset_name || "Bộ chưa đặt tên", entry.deleted_by_name, entry.deleted_by_email, deletionTime.format(entry.deleted_at)],
+    );
   } finally {
-    try {
-      await batches.return();
-    } finally {
-      await finishFrozenHistoryExport(exportId, delivered);
-    }
+    await finishFrozenHistoryExport(exportId, delivered);
   }
 });
+
+function renderExportFilterError(req: Request, res: Response, error: z.ZodError, page = 1) {
+  const issue = error.issues[0];
+  const status = exportStatusFilter.safeParse(req.query.status);
+  return res.status(400).render("admin-frozen-sql-export-log", {
+    title: "Nhật ký xuất CSV", page, entries: [], statusLabels: exportStatusLabels, previousUrl: null, nextUrl: null,
+    filters: {
+      admin: formText(req.query.admin).slice(0, 254),
+      from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
+      status: status.success ? status.data : "",
+    },
+    error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
+  });
+}
 
 adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
@@ -790,19 +813,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
   const page = frozenHistoryPage.safeParse(req.query.page);
   if (!page.success) return res.status(400).render("error", { title, message: "Số trang không hợp lệ." });
   const parsed = exportHistoryFilters.safeParse(req.query);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const status = exportStatusFilter.safeParse(req.query.status);
-    return res.status(400).render("admin-frozen-sql-export-log", {
-      title, page: page.data, entries: [], statusLabels: exportStatusLabels, previousUrl: null, nextUrl: null,
-      filters: {
-        admin: formText(req.query.admin).slice(0, 254),
-        from: formText(req.query.from).slice(0, 10), to: formText(req.query.to).slice(0, 10),
-        status: status.success ? status.data : "",
-      },
-      error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
-    });
-  }
+  if (!parsed.success) return renderExportFilterError(req, res, parsed.error, page.data);
   const filters = parsed.data;
   const { entries, hasNextPage } = await listFrozenHistoryExports(filters, page.data, PAGE_SIZE);
   return res.render("admin-frozen-sql-export-log", {
@@ -812,6 +823,25 @@ adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
       ...entry, timestamp: entry.requested_at.toISOString(), localTime: deletionTime.format(entry.requested_at),
     })),
   });
+});
+
+adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const parsed = exportHistoryFilters.safeParse(req.query);
+  if (!parsed.success) return renderExportFilterError(req, res, parsed.error);
+  const filename = "nhat-ky-xuat-csv.csv";
+  if (req.method === "HEAD") return res.attachment(filename).type("text/csv; charset=utf-8").end();
+  if (res.destroyed) return;
+  await sendFrozenHistoryCsv(
+    res, filename, readFrozenHistoryExportBatches(parsed.data),
+    ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
+      "Tên bộ đã lọc", "Quản trị viên đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi"],
+    (entry) => [
+      entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
+      entry.filters.name ?? "", entry.filters.admin ?? "", entry.filters.from ?? "", entry.filters.to ?? "",
+      exportStatusLabels[entry.status],
+    ],
+  );
 });
 
 async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {
