@@ -1,0 +1,45 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Nhật ký xuất CSV</h1>
+  <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history">Lịch sử xóa bộ ẩn</a>
+</div>
+<% if (!entries.length) { %>
+  <p class="empty"><%= page === 1 ? 'Chưa có lượt xuất CSV được ghi nhận.' : 'Trang này không có lượt xuất.' %></p>
+<% } else { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">Quản trị viên</th>
+        <th scope="col">Thời gian xuất (giờ Việt Nam)</th>
+        <th scope="col">Bộ lọc đã dùng</th>
+        <th scope="col">Trạng thái</th>
+      </tr></thead>
+      <tbody>
+        <% for (const entry of entries) { const { name, admin, from, to } = entry.filters; %>
+          <tr>
+            <td><%= entry.actor_name %><div class="muted small"><%= entry.actor_email %></div></td>
+            <td><time datetime="<%= entry.timestamp %>"><%= entry.localTime %></time></td>
+            <td>
+              <% if (name) { %><div>Tên bộ · <%= name %></div><% } %>
+              <% if (admin) { %><div>Quản trị viên · <%= admin %></div><% } %>
+              <% if (from) { %><div>Từ ngày · <%= from %></div><% } %>
+              <% if (to) { %><div>Đến ngày · <%= to %></div><% } %>
+              <% if (!name && !admin && !from && !to) { %><span class="muted">Tất cả lượt xóa</span><% } %>
+            </td>
+            <td><%= ({ completed: 'Đã gửi', interrupted: 'Gián đoạn', started: 'Chưa xác nhận hoàn tất' })[entry.status] %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+<% } %>
+<% if (page > 1 || hasNextPage) { %>
+  <nav class="admin-pager" aria-label="Trang nhật ký xuất">
+    <% if (page > 1) { %><a class="btn-ghost xs" href="?page=<%= page - 1 %>">← Trước</a><% } %>
+    <span class="muted small">Trang <%= page %></span>
+    <% if (hasNextPage) { %><a class="btn-ghost xs" href="?page=<%= page + 1 %>">Sau →</a><% } %>
+  </nav>
+<% } %>
+
+<%- include('partials/admin-footer') %>

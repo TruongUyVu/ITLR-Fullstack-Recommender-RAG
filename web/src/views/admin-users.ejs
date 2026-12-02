@@ -5,11 +5,27 @@
   <a class="btn-primary" href="/admin/users/new">Tạo tài khoản</a>
 </div>
 <% if (notice) { %><p class="ok-box" role="status"><%= notice %></p><% } %>
+<form class="admin-content-form" action="/admin/users" method="get" aria-label="Lọc tài khoản">
+  <label>Tìm tài khoản theo tên hoặc email
+    <input type="search" name="q" maxlength="254" value="<%= search %>">
+  </label>
+  <label>Vai trò
+    <select name="role">
+      <option value="" <% if (!role) { %>selected<% } %>>Tất cả</option>
+      <option value="admin" <% if (role === 'admin') { %>selected<% } %>>Admin</option>
+      <option value="user" <% if (role === 'user') { %>selected<% } %>>User</option>
+    </select>
+  </label>
+  <div class="admin-content-actions admin-field-wide">
+    <button class="btn-primary" type="submit">Lọc tài khoản</button>
+    <% if (role || search) { %><a class="btn-ghost xs" href="/admin/users">Xóa bộ lọc</a><% } %>
+  </div>
+</form>
 
 <% for (const group of [
-  { role: 'admin', title: 'Quản trị viên', description: 'Quản lý tài khoản, khóa học, bài tập và dữ liệu quản trị.' },
-  { role: 'user', title: 'Sinh viên', description: 'Học, làm bài tập và theo dõi tiến độ cá nhân.' }
-]) {
+  { role: 'admin', title: 'Admin · Quản trị viên', description: 'Quản lý tài khoản, khóa học, bài tập và dữ liệu quản trị.' },
+  { role: 'user', title: 'User · Học viên', description: 'Học, làm bài tập và theo dõi tiến độ cá nhân.' }
+].filter(group => !role || group.role === role)) {
   const accounts = users.filter(account => account.role === group.role);
 %>
   <section aria-labelledby="accounts-<%= group.role %>">
@@ -23,7 +39,7 @@
             <tr>
               <td><%= account.name %></td>
               <td><%= account.email %></td>
-              <td><span class="badge <%= group.role === 'admin' ? 'badge-course' : 'badge-cat' %>"><%= group.role %></span>
+              <td><span class="badge <%= group.role === 'admin' ? 'badge-course' : 'badge-cat' %>"><%= group.role === 'admin' ? 'Admin' : 'User' %></span>
                 <% if (account.must_change_password) { %><div class="muted small">Chờ đổi mật khẩu</div><% } %>
               </td>
               <td><%= new Date(account.created_at).toLocaleDateString('vi-VN') %></td>

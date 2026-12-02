@@ -199,6 +199,17 @@ CREATE TABLE IF NOT EXISTS sql_frozen_dataset_deletions (
 );
 CREATE INDEX IF NOT EXISTS idx_sql_frozen_dataset_deletions_recent
   ON sql_frozen_dataset_deletions (deleted_at DESC, dataset_id DESC);
+CREATE TABLE IF NOT EXISTS sql_frozen_history_exports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_id INTEGER NOT NULL,
+  actor_name TEXT NOT NULL,
+  actor_email TEXT NOT NULL,
+  filters JSONB NOT NULL CHECK (jsonb_typeof(filters) = 'object'),
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  status TEXT NOT NULL DEFAULT 'started' CHECK (status IN ('started', 'completed', 'interrupted'))
+);
+CREATE INDEX IF NOT EXISTS idx_sql_frozen_history_exports_recent
+  ON sql_frozen_history_exports (requested_at DESC, id DESC);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS publication_state TEXT NOT NULL DEFAULT 'published'
   CHECK (publication_state IN ('draft', 'published', 'hidden'));

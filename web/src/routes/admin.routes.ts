@@ -21,8 +21,8 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { frozenDeletionHistoryTimeZone, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
-  listFrozenDatasetDeletions, listFrozenSqlDatasets, prepareFrozenSqlCases, readFrozenDatasetDeletionBatches,
+import { finishFrozenHistoryExport, frozenDeletionHistoryTimeZone, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+  listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases, readFrozenDatasetDeletionBatches, recordFrozenHistoryExport,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
@@ -212,9 +212,17 @@ const accountNotices = new Map([
 ]);
 
 adminRouter.get("/users", async (req, res) => {
-  const users = await query<AdminUserRow>("SELECT id, name, email, role, must_change_password, created_at FROM users ORDER BY id");
+  const roleFilter = accountRole.safeParse(req.query.role);
+  const role = roleFilter.success ? roleFilter.data : "";
+  const search = formText(req.query.q).slice(0, 254);
+  const users = await query<AdminUserRow>(
+    `SELECT id, name, email, role, must_change_password, created_at FROM users
+      WHERE ($1 = '' OR role = $1)
+        AND ($2 = '' OR strpos(lower(name), lower($2)) > 0 OR strpos(lower(email::text), lower($2)) > 0)
+      ORDER BY id`, [role, search],
+  );
   const notice = typeof req.query.notice === "string" ? accountNotices.get(req.query.notice) || "" : "";
-  res.set("Cache-Control", "no-store").render("admin-users", { title: "Quản trị tài khoản", users, notice });
+  res.set("Cache-Control", "no-store").render("admin-users", { title: "Quản trị tài khoản", users, notice, role, search });
 });
 
 const adminPasswordFields = z.object({
@@ -729,8 +737,12 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
   res.set("Cache-Control", "private, no-store");
   const parsed = deletionHistoryFilters.safeParse(req.query);
   if (!parsed.success) return renderDeletionFilterError(req, res, parsed.error);
+  if (req.method === "HEAD") return res.attachment("lich-su-xoa-bo-an.csv").type("text/csv; charset=utf-8").end();
+  if (res.destroyed) return;
 
+  const exportId = await recordFrozenHistoryExport(req.user!, parsed.data);
   const batches = readFrozenDatasetDeletionBatches(parsed.data);
+  let delivered = false;
   try {
     const first = await batches.next();
     if (res.destroyed) return;
@@ -744,9 +756,27 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
       }
     }
     await pipeline(Readable.from(csv(), { objectMode: false }), res);
+    delivered = true;
   } finally {
-    await batches.return();
+    try {
+      await batches.return();
+    } finally {
+      await finishFrozenHistoryExport(exportId, delivered);
+    }
   }
+});
+
+adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const page = deletionHistoryPage.safeParse(req.query.page);
+  if (!page.success) return res.status(400).render("error", { title: "Nhật ký xuất CSV", message: "Số trang không hợp lệ." });
+  const { entries, hasNextPage } = await listFrozenHistoryExports(page.data, PAGE_SIZE);
+  return res.render("admin-frozen-sql-export-log", {
+    title: "Nhật ký xuất CSV", page: page.data, hasNextPage,
+    entries: entries.map((entry) => ({
+      ...entry, timestamp: entry.requested_at.toISOString(), localTime: deletionTime.format(entry.requested_at),
+    })),
+  });
 });
 
 async function renderFrozenSqlDatasetUsage(req: Request, res: Response, error = "") {

@@ -137,6 +137,36 @@ export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
 
 type FrozenDatasetDeletionFilters = { name: string; admin: string; from: string; to: string };
 
+interface FrozenHistoryExport {
+  actor_name: string;
+  actor_email: string;
+  filters: FrozenDatasetDeletionFilters;
+  requested_at: Date;
+  status: "started" | "completed" | "interrupted";
+}
+
+export async function listFrozenHistoryExports(page: number, pageSize: number) {
+  const rows = await query<FrozenHistoryExport>(
+    `SELECT actor_name, actor_email, filters, requested_at, status
+       FROM sql_frozen_history_exports ORDER BY requested_at DESC, id DESC LIMIT $1 OFFSET $2`,
+    [pageSize + 1, (page - 1) * pageSize],
+  );
+  return { entries: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
+}
+
+export async function recordFrozenHistoryExport(actor: { id: number; name: string; email: string }, filters: FrozenDatasetDeletionFilters) {
+  const [entry] = await query<{ id: string }>(
+    `INSERT INTO sql_frozen_history_exports (actor_id, actor_name, actor_email, filters)
+     VALUES ($1,$2,$3,$4) RETURNING id`, [actor.id, actor.name, actor.email, filters],
+  );
+  return entry.id;
+}
+
+export async function finishFrozenHistoryExport(id: string, delivered: boolean) {
+  await query("UPDATE sql_frozen_history_exports SET status = $2 WHERE id = $1 AND status = 'started'",
+    [id, delivered ? "completed" : "interrupted"]);
+}
+
 function frozenDatasetDeletionQuery({ name, admin, from, to }: FrozenDatasetDeletionFilters) {
   return {
     sql: `SELECT dataset_id, dataset_name, deleted_by_name, deleted_by_email, deleted_at
