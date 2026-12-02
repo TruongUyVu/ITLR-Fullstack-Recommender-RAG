@@ -208,6 +208,8 @@ CREATE TABLE IF NOT EXISTS sql_frozen_history_exports (
   requested_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   status TEXT NOT NULL DEFAULT 'started' CHECK (status IN ('started', 'completed', 'interrupted'))
 );
+ALTER TABLE sql_frozen_history_exports ADD COLUMN IF NOT EXISTS export_kind TEXT NOT NULL DEFAULT 'deletion_history'
+  CHECK (export_kind IN ('deletion_history', 'export_audit'));
 CREATE INDEX IF NOT EXISTS idx_sql_frozen_history_exports_recent
   ON sql_frozen_history_exports (requested_at DESC, id DESC);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;

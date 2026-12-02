@@ -137,43 +137,54 @@ export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
 
 type FrozenDatasetDeletionFilters = { name: string; admin: string; from: string; to: string };
 
-interface FrozenHistoryExport {
+export const frozenHistoryExportKinds = ["deletion_history", "export_audit"] as const;
+type FrozenHistoryExportKind = (typeof frozenHistoryExportKinds)[number];
+type FrozenHistoryExportStatus = "started" | "completed" | "interrupted";
+type FrozenHistoryExportFilters = {
+  admin: string; from: string; to: string; status: FrozenHistoryExportStatus | ""; kind: FrozenHistoryExportKind | "";
+};
+export type FrozenHistoryExportRequest =
+  | { kind: "deletion_history"; filters: FrozenDatasetDeletionFilters }
+  | { kind: "export_audit"; filters: FrozenHistoryExportFilters };
+
+type FrozenHistoryExport = FrozenHistoryExportRequest & {
   actor_name: string;
   actor_email: string;
-  filters: FrozenDatasetDeletionFilters;
   requested_at: Date;
-  status: "started" | "completed" | "interrupted";
-}
+  status: FrozenHistoryExportStatus;
+};
 
-type FrozenHistoryExportFilters = { admin: string; from: string; to: string; status: FrozenHistoryExport["status"] | "" };
-
-function frozenHistoryExportQuery({ admin, from, to, status }: FrozenHistoryExportFilters) {
+function frozenHistoryExportQuery({ admin, from, to, status, kind }: FrozenHistoryExportFilters, excludeId: string | null = null) {
   return {
-    sql: `SELECT actor_name, actor_email, filters, requested_at, status
+    sql: `SELECT actor_name, actor_email, filters, requested_at, status, export_kind AS kind
             FROM sql_frozen_history_exports
            WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
              AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
              AND ($3::date IS NULL OR requested_at < (($3::date + 1)::timestamp AT TIME ZONE $5::text))
              AND ($4 = '' OR status = $4)
+             AND ($6 = '' OR export_kind = $6)
+             AND ($7::uuid IS NULL OR id <> $7::uuid)
            ORDER BY requested_at DESC, id DESC`,
-    values: [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone],
+    values: [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone, kind, excludeId],
   };
 }
 
 export async function listFrozenHistoryExports(filters: FrozenHistoryExportFilters, page: number, pageSize: number) {
   const { sql, values } = frozenHistoryExportQuery(filters);
-  const rows = await query<FrozenHistoryExport>(sql + " LIMIT $6 OFFSET $7", [...values, pageSize + 1, (page - 1) * pageSize]);
+  const rows = await query<FrozenHistoryExport>(sql + " LIMIT $8 OFFSET $9", [...values, pageSize + 1, (page - 1) * pageSize]);
   return { entries: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
 }
 
-export function readFrozenHistoryExportBatches(filters: FrozenHistoryExportFilters) {
-  return readFrozenHistoryBatches<FrozenHistoryExport>(frozenHistoryExportQuery(filters));
+export function readFrozenHistoryExportBatches(filters: FrozenHistoryExportFilters, excludeId: string) {
+  return readFrozenHistoryBatches<FrozenHistoryExport>(frozenHistoryExportQuery(filters, excludeId));
 }
 
-export async function recordFrozenHistoryExport(actor: { id: number; name: string; email: string }, filters: FrozenDatasetDeletionFilters) {
+export async function recordFrozenHistoryExport(
+  actor: { id: number; name: string; email: string }, { kind, filters }: FrozenHistoryExportRequest,
+) {
   const [entry] = await query<{ id: string }>(
-    `INSERT INTO sql_frozen_history_exports (actor_id, actor_name, actor_email, filters)
-     VALUES ($1,$2,$3,$4) RETURNING id`, [actor.id, actor.name, actor.email, filters],
+    `INSERT INTO sql_frozen_history_exports (actor_id, actor_name, actor_email, export_kind, filters)
+     VALUES ($1,$2,$3,$4,$5) RETURNING id`, [actor.id, actor.name, actor.email, kind, filters],
   );
   return entry.id;
 }

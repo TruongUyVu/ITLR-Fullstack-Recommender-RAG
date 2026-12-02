@@ -22,6 +22,14 @@
   <label>Đến ngày
     <input type="date" name="to" value="<%= filters.to %>">
   </label>
+  <label>Loại tệp
+    <select name="kind">
+      <option value="">Tất cả loại tệp</option>
+      <% for (const [value, label] of Object.entries(kindLabels)) { %>
+        <option value="<%= value %>" <% if (filters.kind === value) { %>selected<% } %>><%= label %></option>
+      <% } %>
+    </select>
+  </label>
   <div class="admin-content-actions admin-field-wide">
     <button type="submit" class="btn-primary">Lọc nhật ký</button>
     <button type="submit" class="btn-ghost" formaction="/admin/sql-exercises/frozen/history/exports/export.csv">Xuất CSV</button>
@@ -40,20 +48,26 @@
       <thead><tr>
         <th scope="col">Quản trị viên</th>
         <th scope="col">Thời gian xuất (giờ Việt Nam)</th>
+        <th scope="col">Loại tệp</th>
         <th scope="col">Bộ lọc đã dùng</th>
         <th scope="col">Trạng thái</th>
       </tr></thead>
       <tbody>
-        <% for (const entry of entries) { const { name, admin, from, to } = entry.filters; %>
+        <% for (const entry of entries) { const { name, admin, from, to, status, kind } = entry.filters; %>
           <tr>
             <td><%= entry.actor_name %><div class="muted small"><%= entry.actor_email %></div></td>
             <td><time datetime="<%= entry.timestamp %>"><%= entry.localTime %></time></td>
+            <td><%= kindLabels[entry.kind] %></td>
             <td>
               <% if (name) { %><div>Tên bộ · <%= name %></div><% } %>
-              <% if (admin) { %><div>Quản trị viên · <%= admin %></div><% } %>
+              <% if (admin) { %><div><%= entry.kind === 'export_audit' ? 'Người xuất' : 'Quản trị viên' %> · <%= admin %></div><% } %>
               <% if (from) { %><div>Từ ngày · <%= from %></div><% } %>
               <% if (to) { %><div>Đến ngày · <%= to %></div><% } %>
-              <% if (!name && !admin && !from && !to) { %><span class="muted">Tất cả lượt xóa</span><% } %>
+              <% if (status) { %><div>Trạng thái gửi · <%= statusLabels[status] %></div><% } %>
+              <% if (kind) { %><div>Loại tệp · <%= kindLabels[kind] %></div><% } %>
+              <% if (!name && !admin && !from && !to && !status && !kind) { %>
+                <span class="muted"><%= entry.kind === 'export_audit' ? 'Tất cả lượt xuất' : 'Tất cả lượt xóa' %></span>
+              <% } %>
             </td>
             <td><%= statusLabels[entry.status] %></td>
           </tr>
