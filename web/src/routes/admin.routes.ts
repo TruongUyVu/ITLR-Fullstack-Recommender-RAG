@@ -20,11 +20,11 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { finishFrozenHistoryExport, frozenDeletionHistoryTimeZone, frozenHistoryExportKinds, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+import { auditCsvExport, frozenDeletionHistoryTimeZone, frozenHistoryExportKinds, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
   listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases,
-  readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches, recordFrozenHistoryExport,
+  readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
-  type FrozenHistoryExportRequest, type FrozenSqlCase } from "../services/sql-frozen-datasets";
+  type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
 export const adminRouter = Router();
@@ -700,7 +700,7 @@ const exportKindFilter = z.enum(["", ...frozenHistoryExportKinds], {
   errorMap: () => ({ message: "Chọn loại tệp hợp lệ." }),
 }).default("");
 const exportHistoryFilters = z.object({
-  admin: historyAdminFilter,
+  admin: boundedText("Tên hoặc email người xuất", 254).default("").transform(formText),
   ...frozenHistoryDateRange,
   status: exportStatusFilter,
   kind: exportKindFilter,
@@ -711,7 +711,9 @@ const exportStatusLabels = {
 const exportKindLabels = {
   deletion_history: "CSV lịch sử xóa bộ ẩn",
   export_audit: "CSV nhật ký xuất",
+  study_progress: "CSV tiến độ học tập",
 };
+const exportRoleLabels = { admin: "Admin", user: "User" };
 const deletionTime = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short", timeStyle: "medium", timeZone: frozenDeletionHistoryTimeZone, hourCycle: "h23",
 });
@@ -751,16 +753,6 @@ adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   });
 });
 
-async function auditFrozenHistoryCsv(req: Request, event: FrozenHistoryExportRequest, send: (exportId: string) => Promise<number | null>) {
-  const exportId = await recordFrozenHistoryExport(req.user!, event);
-  let rowCount: number | null = null;
-  try {
-    rowCount = await send(exportId);
-  } finally {
-    await finishFrozenHistoryExport(exportId, rowCount);
-  }
-}
-
 adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const parsed = deletionHistoryFilters.safeParse(req.query);
@@ -769,7 +761,7 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
   if (res.destroyed) return;
 
   const filters = parsed.data;
-  await auditFrozenHistoryCsv(req, { kind: "deletion_history", filters }, () => sendCsv(
+  await auditCsvExport(req.user!, { kind: "deletion_history", filters }, () => sendCsv(
     res, "lich-su-xoa-bo-an.csv", readFrozenDatasetDeletionBatches(filters),
     ["Tên bộ ẩn", "Quản trị viên", "Email quản trị viên", "Thời gian xóa (giờ Việt Nam)"],
     (entry) => [entry.dataset_name || "Bộ chưa đặt tên", entry.deleted_by_name, entry.deleted_by_email, deletionTime.format(entry.deleted_at)],
@@ -782,6 +774,7 @@ function renderExportFilterError(req: Request, res: Response, error: z.ZodError,
   const kind = exportKindFilter.safeParse(req.query.kind);
   return res.status(400).render("admin-frozen-sql-export-log", {
     title: "Nhật ký xuất CSV", page, entries: [], statusLabels: exportStatusLabels, kindLabels: exportKindLabels,
+    roleLabels: exportRoleLabels,
     previousUrl: null, nextUrl: null,
     filters: {
       admin: formText(req.query.admin).slice(0, 254),
@@ -803,7 +796,8 @@ adminRouter.get("/sql-exercises/frozen/history/exports", async (req, res) => {
   const filters = parsed.data;
   const { entries, hasNextPage } = await listFrozenHistoryExports(filters, page.data, PAGE_SIZE);
   return res.render("admin-frozen-sql-export-log", {
-    title, page: page.data, filters, statusLabels: exportStatusLabels, kindLabels: exportKindLabels, error: "",
+    title, page: page.data, filters, statusLabels: exportStatusLabels, kindLabels: exportKindLabels,
+    roleLabels: exportRoleLabels, error: "",
     ...frozenHistoryPageLinks(filters, page.data, hasNextPage),
     entries: entries.map((entry) => ({
       ...entry, timestamp: entry.requested_at.toISOString(), localTime: deletionTime.format(entry.requested_at),
@@ -819,11 +813,11 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
   if (req.method === "HEAD") return csvDownloadHeaders(res, filename).end();
   if (res.destroyed) return;
   const filters = parsed.data;
-  await auditFrozenHistoryCsv(req, { kind: "export_audit", filters }, (exportId) => sendCsv(
+  await auditCsvExport(req.user!, { kind: "export_audit", filters }, (exportId) => sendCsv(
     res, filename, readFrozenHistoryExportBatches(filters, exportId),
     ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
-      "Tên bộ đã lọc", "Quản trị viên đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
-      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu"],
+      "Tên bộ đã lọc", "Tên hoặc email đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
+      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò"],
     (entry) => [
       entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
       entry.kind === "deletion_history" ? entry.filters.name ?? "" : "",
@@ -831,7 +825,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       exportStatusLabels[entry.status], exportKindLabels[entry.kind],
       entry.kind === "export_audit" && entry.filters.status ? exportStatusLabels[entry.filters.status] : "",
       entry.kind === "export_audit" && entry.filters.kind ? exportKindLabels[entry.filters.kind] : "",
-      entry.row_count ?? "",
+      entry.row_count ?? "", exportRoleLabels[entry.actor_role],
     ],
   ));
 });

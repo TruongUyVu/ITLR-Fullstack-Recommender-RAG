@@ -9,6 +9,7 @@ import { LessonRow } from "../db/types";
 import { getSeededSqlLab, getSeededSqlExercise, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import type { PublicSqlExercise } from "../services/sql-exercise";
 import { getSqlLessonActivity, summarizeLessonProgress } from "../services/lesson-progress";
+import { auditCsvExport } from "../services/sql-frozen-datasets";
 import { COURSE_LEVELS, courseResourceLink, visibleCourseRecommendations } from "../services/course-catalog";
 
 export const pagesRouter = Router();
@@ -266,15 +267,18 @@ pagesRouter.get("/dashboard/progress.csv", requireAuth, async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const filename = "tien-do-hoc-tap.csv";
   if (req.method === "HEAD") return csvDownloadHeaders(res, filename).end();
-  const userId = req.user!.id;
+  if (res.destroyed) return;
+  const actor = req.user!;
   async function* progressRows() {
-    yield trackedStudy(await getSavedStudy(userId));
+    yield trackedStudy(await getSavedStudy(actor.id));
   }
-  await sendCsv(res, filename, progressRows(), ["Nội dung", "Loại", "Trạng thái", "Tiến độ (%)"], (course) => [
-    course.title, course.type || "",
-    course.status === "completed" ? "Hoàn thành" : course.status === "in_progress" ? "Đang học" : "Đã lưu",
-    String(course.progress),
-  ]);
+  await auditCsvExport(actor, { kind: "study_progress", filters: {} }, () => sendCsv(
+    res, filename, progressRows(), ["Nội dung", "Loại", "Trạng thái", "Tiến độ (%)"], (course) => [
+      course.title, course.type || "",
+      course.status === "completed" ? "Hoàn thành" : course.status === "in_progress" ? "Đang học" : "Đã lưu",
+      String(course.progress),
+    ],
+  ));
 });
 
 pagesRouter.get("/blog", requireAdmin, async (req, res) => {

@@ -5,7 +5,7 @@
   <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history">Lịch sử xóa bộ ẩn</a>
 </div>
 <form class="admin-content-form" action="/admin/sql-exercises/frozen/history/exports" method="get" aria-label="Lọc nhật ký xuất CSV">
-  <label>Quản trị viên
+  <label>Người xuất
     <input type="search" name="admin" maxlength="254" placeholder="Tên hoặc email" value="<%= filters.admin %>">
   </label>
   <label>Trạng thái gửi
@@ -46,7 +46,8 @@
   <div class="table-wrap">
     <table class="table">
       <thead><tr>
-        <th scope="col">Quản trị viên</th>
+        <th scope="col">Người xuất</th>
+        <th scope="col">Vai trò</th>
         <th scope="col">Thời gian xuất (giờ Việt Nam)</th>
         <th scope="col">Loại tệp</th>
         <th scope="col">Bộ lọc đã dùng</th>
@@ -57,6 +58,7 @@
         <% for (const entry of entries) { const { name, admin, from, to, status, kind } = entry.filters; %>
           <tr>
             <td><%= entry.actor_name %><div class="muted small"><%= entry.actor_email %></div></td>
+            <td><%= roleLabels[entry.actor_role] %></td>
             <td><time datetime="<%= entry.timestamp %>"><%= entry.localTime %></time></td>
             <td><%= kindLabels[entry.kind] %></td>
             <td>
@@ -67,7 +69,7 @@
               <% if (status) { %><div>Trạng thái gửi · <%= statusLabels[status] %></div><% } %>
               <% if (kind) { %><div>Loại tệp · <%= kindLabels[kind] %></div><% } %>
               <% if (!name && !admin && !from && !to && !status && !kind) { %>
-                <span class="muted"><%= entry.kind === 'export_audit' ? 'Tất cả lượt xuất' : 'Tất cả lượt xóa' %></span>
+                <span class="muted"><%= entry.kind === 'study_progress' ? 'Tiến độ cá nhân' : entry.kind === 'export_audit' ? 'Tất cả lượt xuất' : 'Tất cả lượt xóa' %></span>
               <% } %>
             </td>
             <td><%= statusLabels[entry.status] %></td>

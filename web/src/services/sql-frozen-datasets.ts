@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool, query } from "../db/pool";
+import type { AuthUser } from "../middleware/auth";
 import { executeFrozenLabSql } from "./sql-grader";
 import type { SqlComparisonData } from "./sql-exercise";
 
@@ -137,19 +138,21 @@ export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
 
 type FrozenDatasetDeletionFilters = { name: string; admin: string; from: string; to: string };
 
-export const frozenHistoryExportKinds = ["deletion_history", "export_audit"] as const;
+export const frozenHistoryExportKinds = ["deletion_history", "export_audit", "study_progress"] as const;
 type FrozenHistoryExportKind = (typeof frozenHistoryExportKinds)[number];
 type FrozenHistoryExportStatus = "started" | "completed" | "interrupted";
 type FrozenHistoryExportFilters = {
   admin: string; from: string; to: string; status: FrozenHistoryExportStatus | ""; kind: FrozenHistoryExportKind | "";
 };
-export type FrozenHistoryExportRequest =
+type FrozenHistoryExportRequest =
   | { kind: "deletion_history"; filters: FrozenDatasetDeletionFilters }
-  | { kind: "export_audit"; filters: FrozenHistoryExportFilters };
+  | { kind: "export_audit"; filters: FrozenHistoryExportFilters }
+  | { kind: "study_progress"; filters: Record<string, never> };
 
 type FrozenHistoryExport = FrozenHistoryExportRequest & {
   actor_name: string;
   actor_email: string;
+  actor_role: AuthUser["role"];
   requested_at: Date;
   status: FrozenHistoryExportStatus;
   row_count: string | null;
@@ -157,7 +160,8 @@ type FrozenHistoryExport = FrozenHistoryExportRequest & {
 
 function frozenHistoryExportQuery({ admin, from, to, status, kind }: FrozenHistoryExportFilters, excludeId: string | null = null) {
   return {
-    sql: `SELECT actor_name, actor_email, filters, requested_at, status, export_kind AS kind, row_count::text AS row_count
+    sql: `SELECT actor_name, actor_email, COALESCE(actor_role, 'admin') AS actor_role,
+                 filters, requested_at, status, export_kind AS kind, row_count::text AS row_count
             FROM sql_frozen_history_exports
            WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
              AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
@@ -180,19 +184,22 @@ export function readFrozenHistoryExportBatches(filters: FrozenHistoryExportFilte
   return readFrozenHistoryBatches<FrozenHistoryExport>(frozenHistoryExportQuery(filters, excludeId));
 }
 
-export async function recordFrozenHistoryExport(
-  actor: { id: number; name: string; email: string }, { kind, filters }: FrozenHistoryExportRequest,
+export async function auditCsvExport(
+  actor: Pick<AuthUser, "id" | "name" | "email" | "role">,
+  { kind, filters }: FrozenHistoryExportRequest,
+  send: (exportId: string) => Promise<number | null>,
 ) {
   const [entry] = await query<{ id: string }>(
-    `INSERT INTO sql_frozen_history_exports (actor_id, actor_name, actor_email, export_kind, filters)
-     VALUES ($1,$2,$3,$4,$5) RETURNING id`, [actor.id, actor.name, actor.email, kind, filters],
+    `INSERT INTO sql_frozen_history_exports (actor_id, actor_name, actor_email, export_kind, filters, actor_role)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [actor.id, actor.name, actor.email, kind, filters, actor.role],
   );
-  return entry.id;
-}
-
-export async function finishFrozenHistoryExport(id: string, rowCount: number | null) {
-  await query("UPDATE sql_frozen_history_exports SET status = $2, row_count = $3 WHERE id = $1 AND status = 'started'",
-    [id, rowCount === null ? "interrupted" : "completed", rowCount]);
+  let rowCount: number | null = null;
+  try {
+    rowCount = await send(entry.id);
+  } finally {
+    await query("UPDATE sql_frozen_history_exports SET status = $2, row_count = $3 WHERE id = $1 AND status = 'started'",
+      [entry.id, rowCount === null ? "interrupted" : "completed", rowCount]);
+  }
 }
 
 function frozenDatasetDeletionQuery({ name, admin, from, to }: FrozenDatasetDeletionFilters) {
