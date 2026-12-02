@@ -1,6 +1,4 @@
 import path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { Router, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
 import multer from "multer";
@@ -9,6 +7,7 @@ import { z } from "zod";
 import { pool, query } from "../db/pool";
 import { clearAuthCookie, requireAdmin, safeAccountNext } from "../middleware/auth";
 import { closeUserStreams } from "../services/realtime";
+import { csvDownloadHeaders, sendCsv } from "../services/csv-download";
 import { newPasswordSchema } from "../services/password";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
@@ -752,42 +751,13 @@ adminRouter.get("/sql-exercises/frozen/history", async (req, res) => {
   });
 });
 
-function frozenCsvLine(values: string[]) {
-  return values.map((value) => {
-    // Quoted CSV fields can still be formulas when opened in a spreadsheet.
-    const text = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/u.test(value) ? "'" + value : value;
-    return '"' + text.replaceAll('"', '""') + '"';
-  }).join(",") + "\r\n";
-}
-
-async function sendFrozenHistoryCsv<Row>(
-  res: Response, filename: string, batches: AsyncGenerator<Row[], void>,
-  headers: string[], cells: (entry: Row) => string[],
-) {
-  try {
-    const first = await batches.next();
-    if (res.destroyed) return false;
-    res.attachment(filename).type("text/csv; charset=utf-8");
-    async function* csv() {
-      yield "\uFEFF" + frozenCsvLine(headers);
-      for (let batch = first; !batch.done; batch = await batches.next()) {
-        yield batch.value.map((entry) => frozenCsvLine(cells(entry))).join("");
-      }
-    }
-    await pipeline(Readable.from(csv(), { objectMode: false }), res);
-    return true;
-  } finally {
-    await batches.return();
-  }
-}
-
-async function auditFrozenHistoryCsv(req: Request, event: FrozenHistoryExportRequest, send: (exportId: string) => Promise<boolean>) {
+async function auditFrozenHistoryCsv(req: Request, event: FrozenHistoryExportRequest, send: (exportId: string) => Promise<number | null>) {
   const exportId = await recordFrozenHistoryExport(req.user!, event);
-  let delivered = false;
+  let rowCount: number | null = null;
   try {
-    delivered = await send(exportId);
+    rowCount = await send(exportId);
   } finally {
-    await finishFrozenHistoryExport(exportId, delivered);
+    await finishFrozenHistoryExport(exportId, rowCount);
   }
 }
 
@@ -795,11 +765,11 @@ adminRouter.get("/sql-exercises/frozen/history/export.csv", async (req, res) => 
   res.set("Cache-Control", "private, no-store");
   const parsed = deletionHistoryFilters.safeParse(req.query);
   if (!parsed.success) return renderDeletionFilterError(req, res, parsed.error);
-  if (req.method === "HEAD") return res.attachment("lich-su-xoa-bo-an.csv").type("text/csv; charset=utf-8").end();
+  if (req.method === "HEAD") return csvDownloadHeaders(res, "lich-su-xoa-bo-an.csv").end();
   if (res.destroyed) return;
 
   const filters = parsed.data;
-  await auditFrozenHistoryCsv(req, { kind: "deletion_history", filters }, () => sendFrozenHistoryCsv(
+  await auditFrozenHistoryCsv(req, { kind: "deletion_history", filters }, () => sendCsv(
     res, "lich-su-xoa-bo-an.csv", readFrozenDatasetDeletionBatches(filters),
     ["Tên bộ ẩn", "Quản trị viên", "Email quản trị viên", "Thời gian xóa (giờ Việt Nam)"],
     (entry) => [entry.dataset_name || "Bộ chưa đặt tên", entry.deleted_by_name, entry.deleted_by_email, deletionTime.format(entry.deleted_at)],
@@ -846,14 +816,14 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
   const parsed = exportHistoryFilters.safeParse(req.query);
   if (!parsed.success) return renderExportFilterError(req, res, parsed.error);
   const filename = "nhat-ky-xuat-csv.csv";
-  if (req.method === "HEAD") return res.attachment(filename).type("text/csv; charset=utf-8").end();
+  if (req.method === "HEAD") return csvDownloadHeaders(res, filename).end();
   if (res.destroyed) return;
   const filters = parsed.data;
-  await auditFrozenHistoryCsv(req, { kind: "export_audit", filters }, (exportId) => sendFrozenHistoryCsv(
+  await auditFrozenHistoryCsv(req, { kind: "export_audit", filters }, (exportId) => sendCsv(
     res, filename, readFrozenHistoryExportBatches(filters, exportId),
     ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
       "Tên bộ đã lọc", "Quản trị viên đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
-      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc"],
+      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu"],
     (entry) => [
       entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
       entry.kind === "deletion_history" ? entry.filters.name ?? "" : "",
@@ -861,6 +831,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       exportStatusLabels[entry.status], exportKindLabels[entry.kind],
       entry.kind === "export_audit" && entry.filters.status ? exportStatusLabels[entry.filters.status] : "",
       entry.kind === "export_audit" && entry.filters.kind ? exportKindLabels[entry.filters.kind] : "",
+      entry.row_count ?? "",
     ],
   ));
 });

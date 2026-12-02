@@ -51,6 +51,7 @@
         <th scope="col">Loại tệp</th>
         <th scope="col">Bộ lọc đã dùng</th>
         <th scope="col">Trạng thái</th>
+        <th scope="col">Số dòng dữ liệu</th>
       </tr></thead>
       <tbody>
         <% for (const entry of entries) { const { name, admin, from, to, status, kind } = entry.filters; %>
@@ -70,6 +71,7 @@
               <% } %>
             </td>
             <td><%= statusLabels[entry.status] %></td>
+            <td><%= entry.row_count ?? 'Chưa xác định' %></td>
           </tr>
         <% } %>
       </tbody>

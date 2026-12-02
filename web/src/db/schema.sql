@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS sql_frozen_history_exports (
 );
 ALTER TABLE sql_frozen_history_exports ADD COLUMN IF NOT EXISTS export_kind TEXT NOT NULL DEFAULT 'deletion_history'
   CHECK (export_kind IN ('deletion_history', 'export_audit'));
+ALTER TABLE sql_frozen_history_exports ADD COLUMN IF NOT EXISTS row_count BIGINT CHECK (row_count >= 0);
 CREATE INDEX IF NOT EXISTS idx_sql_frozen_history_exports_recent
   ON sql_frozen_history_exports (requested_at DESC, id DESC);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;

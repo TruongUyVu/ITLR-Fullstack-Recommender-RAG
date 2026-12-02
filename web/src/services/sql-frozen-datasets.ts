@@ -152,11 +152,12 @@ type FrozenHistoryExport = FrozenHistoryExportRequest & {
   actor_email: string;
   requested_at: Date;
   status: FrozenHistoryExportStatus;
+  row_count: string | null;
 };
 
 function frozenHistoryExportQuery({ admin, from, to, status, kind }: FrozenHistoryExportFilters, excludeId: string | null = null) {
   return {
-    sql: `SELECT actor_name, actor_email, filters, requested_at, status, export_kind AS kind
+    sql: `SELECT actor_name, actor_email, filters, requested_at, status, export_kind AS kind, row_count::text AS row_count
             FROM sql_frozen_history_exports
            WHERE ($1 = '' OR strpos(lower(actor_name), lower($1)) > 0 OR strpos(lower(actor_email), lower($1)) > 0)
              AND ($2::date IS NULL OR requested_at >= ($2::date::timestamp AT TIME ZONE $5::text))
@@ -189,9 +190,9 @@ export async function recordFrozenHistoryExport(
   return entry.id;
 }
 
-export async function finishFrozenHistoryExport(id: string, delivered: boolean) {
-  await query("UPDATE sql_frozen_history_exports SET status = $2 WHERE id = $1 AND status = 'started'",
-    [id, delivered ? "completed" : "interrupted"]);
+export async function finishFrozenHistoryExport(id: string, rowCount: number | null) {
+  await query("UPDATE sql_frozen_history_exports SET status = $2, row_count = $3 WHERE id = $1 AND status = 'started'",
+    [id, rowCount === null ? "interrupted" : "completed", rowCount]);
 }
 
 function frozenDatasetDeletionQuery({ name, admin, from, to }: FrozenDatasetDeletionFilters) {

@@ -4,6 +4,7 @@ import { requireAuth, requireAdmin } from "../middleware/auth";
 import { recommender, RecItem } from "../services/recommender";
 import { renderMd } from "../services/markdown";
 import { fetchPosts } from "../services/posts";
+import { csvDownloadHeaders, sendCsv } from "../services/csv-download";
 import { LessonRow } from "../db/types";
 import { getSeededSqlLab, getSeededSqlExercise, splitSqlLessonAnswer, type SqlDraft } from "../services/sql-lab";
 import type { PublicSqlExercise } from "../services/sql-exercise";
@@ -35,7 +36,7 @@ async function savedIdSet(userId?: number): Promise<Set<number>> {
   return new Set(rows.map((r) => r.course_id));
 }
 
-async function getStudy(userId: number) {
+async function getSavedStudy(userId: number) {
   const enrollments = await query<Course & { status: string; progress: number; total: number; done: number; tracked: boolean; authored: boolean }>(
     `SELECT c.*, e.status, e.progress, lp.total, lp.done, lp.tracked, lp.authored
        FROM enrollments e JOIN courses c ON c.item_id = e.course_id
@@ -51,11 +52,18 @@ async function getStudy(userId: number) {
       ORDER BY e.updated_at DESC`,
     [userId],
   );
-  const saved = enrollments.map(({ total, done, tracked, authored, ...course }) =>
+  return enrollments.map(({ total, done, tracked, authored, ...course }) =>
     tracked || authored || (course.item_id < -1 && total > 0)
       ? { ...course, ...summarizeLessonProgress(total, done) } : course,
   );
+}
 
+function trackedStudy(saved: Awaited<ReturnType<typeof getSavedStudy>>) {
+  return saved.filter((course) => course.status !== "saved" || course.progress > 0);
+}
+
+async function getStudy(userId: number) {
+  const saved = await getSavedStudy(userId);
   let forYou: RecItem[] = [];
   let recError = false;
   try {
@@ -249,8 +257,24 @@ pagesRouter.get("/courses/:id", async (req, res) => {
 pagesRouter.get("/dashboard", requireAuth, async (req, res) => {
   const study = await getStudy(req.user!.id);
   res.render("dashboard", {
-    title: "Học tập của tôi", ...study, adminAccessDenied: req.user!.role === "user" && req.query.adminAccess === "denied",
+    title: "Học tập của tôi", ...study, tracked: trackedStudy(study.saved),
+    adminAccessDenied: req.user!.role === "user" && req.query.adminAccess === "denied",
   });
+});
+
+pagesRouter.get("/dashboard/progress.csv", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const filename = "tien-do-hoc-tap.csv";
+  if (req.method === "HEAD") return csvDownloadHeaders(res, filename).end();
+  const userId = req.user!.id;
+  async function* progressRows() {
+    yield trackedStudy(await getSavedStudy(userId));
+  }
+  await sendCsv(res, filename, progressRows(), ["Nội dung", "Loại", "Trạng thái", "Tiến độ (%)"], (course) => [
+    course.title, course.type || "",
+    course.status === "completed" ? "Hoàn thành" : course.status === "in_progress" ? "Đang học" : "Đã lưu",
+    String(course.progress),
+  ]);
 });
 
 pagesRouter.get("/blog", requireAdmin, async (req, res) => {

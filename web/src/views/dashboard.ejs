@@ -37,8 +37,10 @@
 </section>
 
 <section id="tien-do" class="learning-section" aria-labelledby="progress-title">
-  <div class="learning-section-head"><h2 id="progress-title">Tiến độ</h2></div>
-  <% const tracked = saved.filter(course => course.status !== 'saved' || course.progress > 0); %>
+  <div class="learning-section-head">
+    <h2 id="progress-title">Tiến độ</h2>
+    <a class="btn-ghost xs" href="/dashboard/progress.csv" aria-label="Xuất tiến độ học tập ra CSV">Xuất CSV</a>
+  </div>
   <% if (!tracked.length) { %>
     <div class="empty">Tiến độ xuất hiện khi bạn bắt đầu học.</div>
   <% } else { %>
