@@ -39,6 +39,19 @@
     </select>
   </label>
   <div class="admin-content-actions admin-field-wide">
+    <label>Thao tác trong lịch sử bộ ẩn
+      <select name="action">
+        <option value="">Tất cả thao tác</option>
+        <option value="regenerated" <%= filters.action === 'regenerated' ? 'selected' : '' %>>Sinh lại</option>
+        <option value="approved" <%= filters.action === 'approved' ? 'selected' : '' %>>Duyệt</option>
+      </select>
+    </label>
+    <label>Tên bài SQL đã lọc
+      <input type="search" name="exercise" maxlength="200" value="<%= filters.exercise %>" placeholder="Tên hoặc một phần tên">
+    </label>
+    <p class="muted small">Hai bộ lọc này tìm trong bộ lọc đã lưu của lượt tải CSV lịch sử bộ ẩn.</p>
+  </div>
+  <div class="admin-content-actions admin-field-wide">
     <button type="submit" class="btn-primary">Lọc nhật ký</button>
     <button type="submit" class="btn-ghost" formaction="/admin/sql-exercises/frozen/history/exports/export.csv">Xuất CSV</button>
     <a class="btn-ghost xs" href="/admin/sql-exercises/frozen/history/exports">Xóa bộ lọc</a>

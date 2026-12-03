@@ -801,12 +801,17 @@ const exportKindFilter = z.enum(["", ...frozenHistoryExportKinds], {
 const exportRoleFilter = z.enum(["", "admin", "user"], {
   errorMap: () => ({ message: "Chọn vai trò hợp lệ." }),
 }).default("");
+const exportActionFilter = z.enum(["", "regenerated", "approved"], {
+  errorMap: () => ({ message: "Chọn thao tác hợp lệ." }),
+}).default("");
 const exportHistoryFilters = z.object({
   admin: boundedText("Tên hoặc email người xuất", 254).default("").transform(formText),
   ...frozenHistoryDateRange,
   status: exportStatusFilter,
   kind: exportKindFilter,
   role: exportRoleFilter,
+  action: exportActionFilter,
+  exercise: boundedText("Tên bài SQL", 200).default("").transform(formText),
 }).refine(historyDatesInOrder, historyDateOrderError);
 const exportStatusLabels = {
   completed: "Đã gửi", interrupted: "Gián đoạn", started: "Chưa xác nhận hoàn tất",
@@ -877,6 +882,7 @@ function renderExportFilterError(req: Request, res: Response, error: z.ZodError,
   const status = exportStatusFilter.safeParse(req.query.status);
   const kind = exportKindFilter.safeParse(req.query.kind);
   const role = exportRoleFilter.safeParse(req.query.role);
+  const action = exportActionFilter.safeParse(req.query.action);
   return res.status(400).render("admin-frozen-sql-export-log", {
     title: "Nhật ký xuất CSV", page, entries: [], statusLabels: exportStatusLabels, kindLabels: exportKindLabels,
     roleLabels: exportRoleLabels,
@@ -887,6 +893,8 @@ function renderExportFilterError(req: Request, res: Response, error: z.ZodError,
       status: status.success ? status.data : "",
       kind: kind.success ? kind.data : "",
       role: role.success ? role.data : "",
+      action: action.success ? action.data : "",
+      exercise: formText(req.query.exercise).slice(0,200),
     },
     error: issue.code === "invalid_union" ? "Nhập thông tin bộ lọc hợp lệ." : issue.message,
   });
@@ -933,8 +941,9 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       entry.kind === "export_audit" && entry.filters.kind ? exportKindLabels[entry.filters.kind] : "",
       entry.row_count ?? "", exportRoleLabels[entry.actor_role],
       entry.kind === "export_audit" && entry.filters.role ? exportRoleLabels[entry.filters.role] : "",
-      entry.kind === "hidden_history" && entry.filters.action ? (entry.filters.action === "regenerated" ? "Sinh lại" : "Duyệt") : "",
-      entry.kind === "hidden_history" ? entry.filters.exercise : "",
+      (entry.kind === "hidden_history" || entry.kind === "export_audit") && entry.filters.action
+        ? (entry.filters.action === "regenerated" ? "Sinh lại" : "Duyệt") : "",
+      entry.kind === "hidden_history" || entry.kind === "export_audit" ? entry.filters.exercise ?? "" : "",
     ],
   ));
 });

@@ -207,6 +207,8 @@ type FrozenHistoryExportStatus = "started" | "completed" | "interrupted";
 type FrozenHistoryExportFilters = {
   admin: string; from: string; to: string; status: FrozenHistoryExportStatus | ""; kind: FrozenHistoryExportKind | "";
   role: AuthUser["role"] | "";
+  action: "" | "regenerated" | "approved";
+  exercise: string;
 };
 type FrozenHistoryExportRequest =
   | { kind: "deletion_history"; filters: FrozenDatasetDeletionFilters }
@@ -223,7 +225,7 @@ type FrozenHistoryExport = FrozenHistoryExportRequest & {
   row_count: string | null;
 };
 
-function frozenHistoryExportQuery({ admin, from, to, status, kind, role }: FrozenHistoryExportFilters, excludeId: string | null = null) {
+function frozenHistoryExportQuery({ admin, from, to, status, kind, role, action, exercise }: FrozenHistoryExportFilters, excludeId: string | null = null) {
   return {
     sql: `SELECT actor_name, actor_email, COALESCE(actor_role, 'admin') AS actor_role,
                  filters, requested_at, status, export_kind AS kind, row_count::text AS row_count
@@ -235,14 +237,16 @@ function frozenHistoryExportQuery({ admin, from, to, status, kind, role }: Froze
              AND ($6 = '' OR export_kind = $6)
              AND ($7::uuid IS NULL OR id <> $7::uuid)
              AND ($8 = '' OR COALESCE(actor_role, 'admin') = $8)
+             AND ($9 = '' OR (export_kind = 'hidden_history' AND filters->>'action' = $9))
+             AND ($10 = '' OR (export_kind = 'hidden_history' AND strpos(lower(coalesce(filters->>'exercise','')),lower($10)) > 0))
            ORDER BY requested_at DESC, id DESC`,
-    values: [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone, kind, excludeId, role],
+    values: [admin, from || null, to || null, status, frozenDeletionHistoryTimeZone, kind, excludeId, role, action, exercise],
   };
 }
 
 export async function listFrozenHistoryExports(filters: FrozenHistoryExportFilters, page: number, pageSize: number) {
   const { sql, values } = frozenHistoryExportQuery(filters);
-  const rows = await query<FrozenHistoryExport>(sql + " LIMIT $9 OFFSET $10", [...values, pageSize + 1, (page - 1) * pageSize]);
+  const rows = await query<FrozenHistoryExport>(sql + " LIMIT $11 OFFSET $12", [...values, pageSize + 1, (page - 1) * pageSize]);
   return { entries: rows.slice(0, pageSize), hasNextPage: rows.length > pageSize };
 }
 
