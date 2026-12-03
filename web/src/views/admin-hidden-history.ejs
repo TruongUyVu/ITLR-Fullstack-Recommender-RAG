@@ -19,6 +19,7 @@
   <label>Đến ngày<input type="date" name="to" value="<%= filters.to %>"></label>
   <div class="admin-content-actions">
     <button class="btn-primary" type="submit">Lọc lịch sử</button>
+    <button class="btn-ghost" type="submit" formaction="/admin/sql-exercises/hidden-history/export.csv">Xuất CSV</button>
     <a class="btn-ghost" href="/admin/sql-exercises/hidden-history">Xóa bộ lọc</a>
   </div>
   <p class="muted small">Khoảng ngày tính theo giờ Việt Nam, gồm cả ngày kết thúc.</p>

@@ -292,7 +292,7 @@ export function readFrozenDatasetDeletionBatches(filters: FrozenDatasetDeletionF
   return readFrozenHistoryBatches<FrozenDatasetDeletion>(frozenDatasetDeletionQuery(filters));
 }
 
-async function* readFrozenHistoryBatches<Row extends object>({ sql, values }: { sql: string; values: unknown[] }) {
+export async function* readFrozenHistoryBatches<Row extends object>({ sql, values }: { sql: string; values: unknown[] }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");

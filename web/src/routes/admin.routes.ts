@@ -27,7 +27,7 @@ import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sq
 import { approveImportedHiddenCase, auditCsvExport, frozenDeletionHistoryTimeZone, frozenHistoryExportKinds, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
   getImportedHiddenReviews, importedHiddenReviewKey,
   listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases,
-  readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches,
+  readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches, readFrozenHistoryBatches,
   removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, storeImportedHiddenCase, withFrozenSqlDatasets, recordHiddenReviewEvent,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
@@ -1173,29 +1173,46 @@ adminRouter.get("/sql-exercises/hidden-history", async (req, res) => {
   const parsedPage = frozenHistoryPage.safeParse(req.query.page);
   const parsed = hiddenHistoryFilters.safeParse(req.query);
   const page = parsedPage.success ? parsedPage.data : 1;
-  const filters = parsed.success ? parsed.data : {
+  const filters: z.infer<typeof hiddenHistoryFilters> = parsed.success ? parsed.data : {
     admin: formText(req.query.admin).slice(0,254), action: "", exercise: formText(req.query.exercise).slice(0,200),
     from: formText(req.query.from).slice(0,10), to: formText(req.query.to).slice(0,10),
   };
   const error = !parsedPage.success ? "Số trang không hợp lệ." : !parsed.success ? parsed.error.issues[0].message : "";
-  const entries = error ? [] : await query(
-    `SELECT * FROM sql_hidden_review_events
+  const statement = hiddenHistoryQuery(filters);
+  const entries = error ? [] : await query(statement.sql + " LIMIT 41 OFFSET $6", [...statement.values,(page-1)*40]);
+  if (error) res.status(400);
+  res.render("admin-hidden-history", { title: "Lịch sử sinh lại và duyệt bộ ẩn",
+    entries: entries.slice(0,40), page, filters, error,
+    ...frozenHistoryPageLinks(filters, page, entries.length > 40),
+    formatTime: (date: Date) => deletionTime.format(date),
+  });
+});
+
+function hiddenHistoryQuery(filters: z.infer<typeof hiddenHistoryFilters>) {
+  return { sql: `SELECT * FROM sql_hidden_review_events
       WHERE ($1 = '' OR strpos(lower(actor_name),lower($1)) > 0 OR strpos(lower(actor_email),lower($1)) > 0)
         AND ($2 = '' OR action = $2)
         AND ($3 = '' OR strpos(lower(exercise_title),lower($3)) > 0)
         AND ($4::date IS NULL OR created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
         AND ($5::date IS NULL OR created_at < (($5::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
-      ORDER BY created_at DESC,id DESC LIMIT 41 OFFSET $6`,
-    [filters.admin,filters.action,filters.exercise,filters.from || null,filters.to || null,(page-1)*40],
+      ORDER BY created_at DESC,id DESC`,
+    values: [filters.admin,filters.action,filters.exercise,filters.from || null,filters.to || null] };
+}
+
+adminRouter.get("/sql-exercises/hidden-history/export.csv", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const parsed = hiddenHistoryFilters.safeParse(req.query);
+  if (!parsed.success) return res.status(400).render("error", { title: "Bộ lọc không hợp lệ", message: parsed.error.issues[0].message });
+  const filename = "lich-su-bo-an.csv";
+  if (req.method === "HEAD") return csvDownloadHeaders(res, filename).end();
+  if (res.destroyed) return;
+  type Event = { actor_name: string; actor_email: string; action: string; created_at: Date;
+    course_title: string; lesson_title: string; exercise_title: string; dataset_id: string; previous_dataset_id: string | null };
+  await sendCsv(res, filename, readFrozenHistoryBatches<Event>(hiddenHistoryQuery(parsed.data)),
+    ["Quản trị viên", "Email quản trị viên", "Thao tác", "Thời gian (giờ Việt Nam)", "Khóa học", "Bài học", "Bài SQL", "Mã bộ", "Mã bộ trước"],
+    entry => [entry.actor_name,entry.actor_email,entry.action === "regenerated" ? "Sinh lại" : "Duyệt",
+      deletionTime.format(entry.created_at),entry.course_title,entry.lesson_title,entry.exercise_title,entry.dataset_id,entry.previous_dataset_id ?? ""],
   );
-  if (error) res.status(400);
-  res.render("admin-hidden-history", { title: "Lịch sử sinh lại và duyệt bộ ẩn",
-    entries: entries.slice(0,40), page, filters, error,
-    ...frozenHistoryPageLinks(filters, page, entries.length > 40),
-    formatTime: (date: Date) => new Intl.DateTimeFormat("vi-VN", {
-      timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium",
-    }).format(date),
-  });
 });
 
 async function findImportedHiddenReview(req: Request, res: Response) {
