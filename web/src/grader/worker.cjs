@@ -1,7 +1,7 @@
 const { parentPort, workerData } = require("node:worker_threads");
 const { readFile } = require("node:fs/promises");
 const { join, dirname } = require("node:path");
-const { randomInt } = require("node:crypto");
+const { createHash, randomInt } = require("node:crypto");
 const { PGlite } = require("@electric-sql/pglite");
 const { createPreviewCsv, maxCsvFiles } = require("./preview-csv.cjs");
 
@@ -105,7 +105,7 @@ async function readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError)
   }
 }
 
-async function hiddenMutations(options) {
+async function hiddenMutations(options, replacing) {
   const db = await PGlite.create(options);
   try {
     const { rows: tables } = await db.query(
@@ -122,27 +122,54 @@ async function hiddenMutations(options) {
         ORDER BY (SELECT count(*) FROM pg_catalog.pg_constraint k WHERE k.contype = 'f' AND k.confrelid = c.oid),
                  n.nspname, c.relname LIMIT 5`,
     );
-    const mutations = [], numeric = [], additional = [];
+    const first = [], last = [], numeric = [], additional = [], extraRows = [];
     for (const { table_name: table, numeric_columns: columns } of tables) {
       const oneRow = "SELECT ctid FROM ONLY " + table + " ORDER BY ctid";
-      mutations.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " LIMIT 1)");
+      first.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " LIMIT 1)");
       if (columns.length) numeric.push("UPDATE ONLY " + table + " SET " + columns[0] + " = " + columns[0] + " + 11");
-      additional.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " DESC LIMIT 1)");
+      last.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " DESC LIMIT 1)");
+      if (replacing) extraRows.push(
+        "DELETE FROM ONLY " + table + " WHERE ctid IN (" + oneRow + " LIMIT 2)",
+        "INSERT INTO " + table + " SELECT * FROM ONLY " + table + " ORDER BY ctid LIMIT 1",
+      );
       for (const column of columns.slice(1)) {
         additional.push("UPDATE ONLY " + table + " SET " + column + " = " + column + " + 11");
       }
     }
-    return [...mutations, ...numeric, ...additional].slice(0, 12);
+    return (replacing ? [...last, ...first, ...extraRows, ...numeric, ...additional]
+      : [...first, ...numeric, ...last, ...additional]).slice(0, 15);
   } finally {
     await db.close().catch(() => {});
   }
 }
 
-async function mutateHiddenSnapshot(options, mutation) {
+async function hiddenFingerprint(db) {
+  const { rows: tables } = await db.query(
+    `SELECT pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) AS qualified
+       FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind = 'r' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+      ORDER BY n.nspname, c.relname`,
+  );
+  const hash = createHash("sha256");
+  for (const { qualified } of tables) {
+    // Hash row values in sorted order so file metadata or physical row order cannot make a duplicate appear different.
+    const { rows: [table] } = await db.query(
+      `SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+                coalesce(pg_catalog.string_agg(row_hash, '' ORDER BY row_hash), ''), 'UTF8')), 'hex') AS data_hash
+         FROM (SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.to_jsonb(r)::text, 'UTF8')), 'hex') AS row_hash
+                 FROM ONLY ${qualified} r) AS row_hashes`,
+    );
+    hash.update(JSON.stringify([qualified, table.data_hash]));
+  }
+  return hash.digest("hex");
+}
+
+async function mutateHiddenSnapshot(options, mutation, previousFingerprint) {
   const db = await PGlite.create(options);
   try {
     const [changed] = await db.exec(mutation);
     if (!changed?.affectedRows) return undefined;
+    if (previousFingerprint && await hiddenFingerprint(db) === previousFingerprint) return undefined;
     await db.exec("CHECKPOINT");
     const snapshot = await db.dumpDataDir();
     return snapshot.size <= maxRandomSnapshotBytes ? snapshot : undefined;
@@ -157,7 +184,7 @@ async function mutateHiddenSnapshot(options, mutation) {
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
   const { executeSql, displayResult, readSqlResult, sqlExecutionError } = await import("../public/sql-lab-result.mjs");
-  const { setup, sql, referenceSql, previewRandom, previewFrozen, frozenSnapshot, generateHidden, sandbox } = workerData;
+  const { setup, sql, referenceSql, previewRandom, previewFrozen, frozenSnapshot, generateHidden, previousSnapshot, sandbox } = workerData;
   const options = {
     ...memoryOptions, pgliteWasmModule: sandbox.module,
     loadDataDir: frozenSnapshot ? new Blob([Buffer.from(frozenSnapshot, "base64")]) : sandbox.snapshot,
@@ -183,8 +210,17 @@ async function execute() {
     const sampleOptions = { ...options, loadDataDir: sample.snapshot };
     const baseline = bounded(await executeSql(PGlite, "", referenceSql, sampleOptions));
     if (!baseline?.length) return parentPort.postMessage({ state: "invalid-reference" });
-    for (const mutation of await hiddenMutations(sampleOptions)) {
-      const snapshot = await mutateHiddenSnapshot(sampleOptions, mutation);
+    let previousFingerprint;
+    if (previousSnapshot) {
+      const previousDb = await PGlite.create({ ...options, loadDataDir: new Blob([Buffer.from(previousSnapshot, "base64")]) });
+      try {
+        previousFingerprint = await hiddenFingerprint(previousDb);
+      } finally {
+        await previousDb.close().catch(() => {});
+      }
+    }
+    for (const mutation of await hiddenMutations(sampleOptions, Boolean(previousFingerprint))) {
+      const snapshot = await mutateHiddenSnapshot(sampleOptions, mutation, previousFingerprint);
       if (!snapshot) continue;
       const candidate = { ...options, loadDataDir: snapshot };
       const result = bounded(await executeSql(PGlite, "", referenceSql, candidate));

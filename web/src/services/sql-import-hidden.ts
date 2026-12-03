@@ -12,6 +12,27 @@ const reasons = {
 const maxSnapshotCharacters = Math.ceil(12 * 1024 * 1024 / 3) * 4;
 const maxImportSnapshotBytes = 48 * 1024 * 1024;
 
+export async function createImportedHiddenSnapshot(
+  setup: string, answer: string, signal: AbortSignal, previous?: Buffer,
+): Promise<{ snapshot: Buffer } | { error: string; status: number }> {
+  try {
+    const result = await generateHiddenLabSql(setup, answer, signal, previous);
+    if (result.state !== "generated") {
+      return { error: previous && result.state === "no-distinct-case"
+        ? "Chưa tìm được bộ có dữ liệu khác bộ đang xem và kết quả khác bộ mẫu."
+        : reasons[result.state], status: 422 };
+    }
+    if (result.snapshot.length <= maxSnapshotCharacters) {
+      const snapshot = Buffer.from(result.snapshot, "base64");
+      if (snapshot.length) return { snapshot };
+    }
+    return { error: "Bộ dữ liệu tự sinh vượt giới hạn kích thước hoặc chưa đọc được.", status: 422 };
+  } catch (error) {
+    if (!(error instanceof SqlGraderUnavailable)) throw error;
+    return { error: error.message, status: error.status };
+  }
+}
+
 export async function generateImportedHiddenCases(
   lessons: { title: string; sqlExercises?: SqlExerciseDraft[] }[],
   review: { path: string; reason: string }[],
@@ -26,23 +47,18 @@ export async function generateImportedHiddenCases(
       if (draft.hiddenSetups?.some(Boolean) || draft.frozenCaseIds?.length || draft.randomCaseCount) continue;
       let reason = "Đã hết thời gian tự sinh trong lượt nhập. Có thể bổ sung bộ ẩn trong màn hình sửa bài.";
       if (!signal.aborted && bytes < maxImportSnapshotBytes) {
-        try {
-          const result = await generateHiddenLabSql(draft.setup, draft.answer, signal);
-          if (result.state !== "generated") reason = reasons[result.state];
-          else if (result.snapshot.length <= maxSnapshotCharacters) {
-            const snapshot = Buffer.from(result.snapshot, "base64");
-            if (snapshot.length && bytes + snapshot.length <= maxImportSnapshotBytes) {
-              const id = randomUUID();
-              snapshots.set(id, snapshot);
-              draft.frozenCaseIds = [id];
-              bytes += snapshot.length;
-              continue;
-            }
-            reason = "Các bộ đã tạo trong lượt nhập đạt giới hạn kích thước.";
-          } else reason = "Bộ dữ liệu tự sinh vượt giới hạn kích thước.";
-        } catch (error) {
-          if (!(error instanceof SqlGraderUnavailable)) throw error;
-          if (!signal.aborted) reason = error.message;
+        const result = await createImportedHiddenSnapshot(draft.setup, draft.answer, signal);
+        if ("snapshot" in result) {
+          if (bytes + result.snapshot.length <= maxImportSnapshotBytes) {
+            const id = randomUUID();
+            snapshots.set(id, result.snapshot);
+            draft.frozenCaseIds = [id];
+            bytes += result.snapshot.length;
+            continue;
+          }
+          reason = "Các bộ đã tạo trong lượt nhập đạt giới hạn kích thước.";
+        } else if (!signal.aborted) {
+          reason = result.error;
         }
       } else if (!signal.aborted) reason = "Các bộ đã tạo trong lượt nhập đạt giới hạn kích thước.";
       if (cancelled.aborted) break;

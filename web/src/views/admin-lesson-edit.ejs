@@ -19,6 +19,7 @@
   </section>
 <% } %>
 <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons/<%= lesson.id %>/edit" method="post" aria-describedby="lesson-content-help">
+  <input type="hidden" name="editRevision" value="<%= editRevision %>">
   <%- include('partials/admin-lesson-fields', {
     values, error, allowSql: !lesson.sql_fixture_key,
     seededSqlPreviewUrl: "/admin/courses/" + course.item_id + "/lessons/" + lesson.id + "/sql-random-preview",

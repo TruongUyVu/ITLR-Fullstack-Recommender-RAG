@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
   let bytes = 0;
   req.on("data", (chunk) => {
     bytes += chunk.length;
-    if (bytes <= maxBodyBytes + (frozen ? maxFrozenSnapshotChars : 0)) chunks.push(chunk);
+    if (bytes <= maxBodyBytes + (frozen || generateHidden ? maxFrozenSnapshotChars : 0)) chunks.push(chunk);
     else {
       json(res, 413, { error: "Dữ liệu SQL vượt giới hạn." });
       req.destroy();
@@ -103,18 +103,21 @@ const server = http.createServer((req, res) => {
     let input;
     try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
     const validQuery = (sql) => typeof sql === "string" && sql.length <= 8000 && sql.trim() && !sql.includes("\0");
+    const validSnapshot = (value) => typeof value === "string" && value.length > 0 && value.length <= maxFrozenSnapshotChars;
     const validSetup = frozen
-      ? typeof input?.snapshot === "string" && input.snapshot.length > 0 && input.snapshot.length <= maxFrozenSnapshotChars
+      ? validSnapshot(input?.snapshot)
       : typeof input?.setup === "string" && input.setup.length <= 16000 && !input.setup.includes("\0");
     if (!validSetup ||
         ((random || generateHidden) && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
+        (generateHidden && input.previousSnapshot !== undefined && !validSnapshot(input.previousSnapshot)) ||
         (previewRandom && input.sql !== undefined) ||
         ((input?.sql !== undefined || (!random && !previewFrozen && !generateHidden)) && !validQuery(input?.sql))) {
       return json(res, 400, { error: "Câu SQL không hợp lệ." });
     }
     if (running >= maxRunning || (generateHidden && generating)) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
     try { execute(res, { setup: frozen ? "" : input.setup, sql: input.sql, referenceSql: random || generateHidden ? input.referenceSql : undefined,
-      previewRandom, previewFrozen, generateHidden, frozenSnapshot: frozen ? input.snapshot : undefined }); }
+      previewRandom, previewFrozen, generateHidden, frozenSnapshot: frozen ? input.snapshot : undefined,
+      previousSnapshot: generateHidden ? input.previousSnapshot : undefined }); }
     catch {
       running -= 1;
       if (generateHidden) generating = false;

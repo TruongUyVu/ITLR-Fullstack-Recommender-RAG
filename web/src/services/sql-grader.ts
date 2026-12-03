@@ -73,8 +73,10 @@ export function executeLabSql(setup: string, sql: string): Promise<SqlRunResult>
 type GeneratedHiddenCase = { state: "generated"; snapshot: string } |
   { state: "invalid-setup" | "temporary-setup" | "large-setup" | "invalid-reference" | "no-distinct-case" };
 
-export function generateHiddenLabSql(setup: string, referenceSql: string, cancelled: AbortSignal): Promise<GeneratedHiddenCase> {
-  return callSqlGrader("/generate-hidden", { setup, referenceSql }, 30000, cancelled);
+export function generateHiddenLabSql(
+  setup: string, referenceSql: string, cancelled: AbortSignal, previous?: Buffer,
+): Promise<GeneratedHiddenCase> {
+  return callSqlGrader("/generate-hidden", { setup, referenceSql, previousSnapshot: previous?.toString("base64") }, 30000, cancelled);
 }
 
 export function executeFrozenLabSql(snapshot: Buffer, sql: string): Promise<SqlRunResult> {

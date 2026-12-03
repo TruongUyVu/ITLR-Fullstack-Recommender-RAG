@@ -42,6 +42,9 @@ rõ giới hạn - không có mục nào chỉ liệt kê tên công nghệ mà 
 - [Tech stack](#tech-stack)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Cách chạy](#cách-chạy)
+- [Nhập thư mục tài liệu và duyệt bộ ẩn](#nhập-thư-mục-tài-liệu-và-duyệt-bộ-ẩn)
+- [Bộ ẩn cố định và nhật ký CSV](#bộ-ẩn-cố-định-và-nhật-ký-csv)
+- [Vận hành bản Docker riêng](#vận-hành-bản-docker-riêng)
 - [Thuật toán](#thuật-toán)
 - [Data Engineering - DataLake](#data-engineering---datalake)
 - [Giới hạn đã biết - tổng hợp](#giới-hạn-đã-biết---tổng-hợp)
@@ -316,7 +319,7 @@ Mỗi bài tập có mục **Hướng dẫn viết câu lệnh SQL** phía trên
 
 ### Khóa mẫu PostgreSQL
 
-Khóa **PostgreSQL thực hành: Quản lý ghi danh khóa học** có 4 bài đọc với dữ liệu mẫu, câu SQL, bài tập, đáp án và kết quả dự kiến. Học viên có thể đánh dấu từng bài để lưu tiến độ.
+Khóa **PostgreSQL thực hành: Quản lý ghi danh khóa học** có 4 bài đọc kèm ví dụ, hướng dẫn viết SQL và bài tự thực hành. Hệ thống tự ghi nhận tiến độ khi học viên làm đúng các bài tập bắt buộc.
 
 Thêm khóa vào cơ sở dữ liệu của web đang chạy bằng Docker sau khi dựng lại dịch vụ web từ nhánh này.
 
@@ -343,6 +346,32 @@ Trong trang soạn bài, quản trị viên có thể bấm **Xem trước các 
 Nút **Tải CSV (ZIP)** trên từng bộ xuất một tệp CSV cho mỗi bảng đầu vào và mỗi bảng kết quả đáp án từ chính lượt xem trước đó. Các tệp dùng UTF-8 và chứa đầy đủ dòng, cột và giá trị. Gói có giới hạn 8 MiB CSV hoặc 128 tệp. Tài khoản quản trị viên đã tạo phần xem trước có thể tải trong tối đa 15 phút.
 
 Trong từng bộ xem trước, bấm **Lưu thành bộ ẩn cố định** để giữ nguyên các bảng, dữ liệu và cấu trúc trước khi chạy câu đáp án. Sau đó chọn **Lưu nháp** hoặc **Xuất bản** để gắn bộ vào bài. Bộ đã lưu tham gia chấm từ lần xuất bản tiếp theo và tính vào giới hạn năm bộ ẩn cố định. Số bộ ngẫu nhiên vẫn do trường **Số bộ ẩn ngẫu nhiên** điều khiển. Dữ liệu bộ đã lưu nằm trong bản sao lưu máy chủ và chỉ quản trị viên được lưu từ lượt xem trước của mình.
+
+## Nhập thư mục tài liệu và duyệt bộ ẩn
+
+Admin mở **Quản trị → Khóa học → Nhập thư mục tài liệu** tại `/admin/courses/import`. Hệ thống dùng tên thư mục làm tên khóa học mặc định, sắp xếp bài theo thư mục con và tên tệp, rồi lưu khóa và bài học ở dạng nháp. Mỗi lượt nhận tối đa 20 tệp, 5 MB mỗi tệp và 24 MB tổng cộng. Các định dạng đọc gồm PDF có văn bản, DOCX, XLSX, XLS, Markdown, TXT và CSV. Các tệp SQL có tên nhận diện được dùng để soạn bài thực hành. Màn hình kết quả liệt kê tệp bỏ qua và bài SQL cần xem lại.
+
+- Trong cùng tài liệu, đặt mục **Bài tập SQL** và dùng các nhãn **Đề bài**, **Dữ liệu mẫu**, **Câu SQL đáp án**, **Gợi ý** và **Dữ liệu ẩn**. Đặt câu lệnh trong khối mã SQL. Một tài liệu có thể chứa nhiều mục bài tập.
+- Khi tách tệp, dùng một thư mục con cho mỗi bài với `de-bai.md`, `setup.sql` và `answer.sql`. Có thể thêm `hints.txt` và `hidden.sql` hoặc nhiều tệp như `hidden-1.sql`, `hidden-2.sql`. Dữ liệu mẫu cũng có thể tách thành `schema.sql` và `data.sql`.
+- Khi nhận diện được SQL dữ liệu mẫu và đáp án, hệ thống tạo bài tập chấm tự động dạng nháp. Nếu thiếu đề bài, bổ sung trong **Sửa bài học**. Lượt nhập lại cùng thư mục và nội dung mở khóa đã tạo.
+
+Với bài chưa có bộ ẩn, dịch vụ chấm SQL thử sinh một bộ cố định có kết quả đáp án khác bộ mẫu. Admin mở **Bộ dữ liệu ẩn tự sinh chờ duyệt** sau khi nhập, hoặc **Sửa bài học → Xem dữ liệu và kết quả**. Trên trang xem trước, xem các bảng đầu vào và kết quả câu SQL đáp án, rồi bấm **Duyệt bộ ẩn này**.
+
+Bấm **Sinh lại bộ ẩn** trên cùng trang để thử tạo bộ có dữ liệu khác bộ đang xem. Nếu thành công, bộ mới thay vị trí của bộ cũ trong bản nháp và chuyển sang **Chờ duyệt**. Lượt xuất bản tiếp theo yêu cầu duyệt bộ đang gắn. Bài đã xuất bản dùng bộ của phiên bản đang công khai cho tới khi Admin xuất bản bản nháp mới. Nếu sửa SQL dữ liệu mẫu hoặc đáp án, lưu nháp rồi duyệt lại. Nếu hệ thống chưa sinh được bộ phù hợp, trang hiển thị lý do và giữ bộ đang xem. Bộ tự sinh hỗ trợ bảng thường.
+
+Chỉ Admin được xem dữ liệu ẩn và kết quả đáp án trong phần duyệt. Học viên nhận đề, hướng dẫn và gợi ý, rồi tự nhập SQL. Khi chưa đạt, phần chấm trả số bộ đã qua. Học viên có thể mở lịch sử từng bài để xem các lượt chạy và gợi ý đã dùng.
+
+## Bộ ẩn cố định và nhật ký CSV
+
+Trong **Sửa bài học**, Admin có thể đặt tên, xem dữ liệu và kết quả, gỡ bộ ẩn khỏi bài hoặc gắn lại từ **Chọn bộ ẩn đã lưu**. Liên kết **Đang dùng ở đâu** liệt kê các bài đang dùng bộ và mở đúng bài tập. Chỉ có thể xóa sau khi bộ đã được gỡ khỏi mọi bài, kể cả bài ẩn và bản nháp. Xóa có bước xác nhận và ghi tên bộ, người xóa, thời gian.
+
+- **Lịch sử xóa bộ ẩn** tại `/admin/sql-exercises/frozen/history` hỗ trợ lọc theo tên bộ, người xóa, khoảng ngày và tải CSV theo bộ lọc.
+- **Nhật ký xuất CSV** tại `/admin/sql-exercises/frozen/history/exports` ghi người tải, vai trò, thời điểm, loại tệp, bộ lọc, trạng thái và số dòng dữ liệu. Admin có thể lọc và xuất nhật ký theo người tải, vai trò **Admin/User**, khoảng ngày, loại tệp và trạng thái gửi. Các lượt tải chính nhật ký cũng được ghi.
+- **Học tập của tôi → Tiến độ → Xuất CSV** cho User tải tiến độ của tài khoản đang đăng nhập. Lượt tải được ghi với loại **CSV tiến độ học tập**. Chỉ Admin được xem hoặc xuất nhật ký.
+
+## Vận hành bản Docker riêng
+
+Bộ triển khai riêng dùng Docker Compose, volume PostgreSQL và catalog riêng, cùng dịch vụ chấm SQL trong mạng nội bộ. Bản Windows dùng `Start.ps1` và mặc định phục vụ trên `127.0.0.1:41840`. Log vận hành được lưu trong `logs/` với các tệp `web.log`, `recommender.log` và `postgres.log`. Bản bàn giao kèm hướng dẫn cấu hình HTTPS, sao lưu, phục hồi thử và đối chiếu dữ liệu trước khi triển khai hoặc nâng cấp. Ưu tiên kiểm tra bản sao lưu trước khi cập nhật web, bộ chấm hoặc cơ sở dữ liệu.
 
 
 ---

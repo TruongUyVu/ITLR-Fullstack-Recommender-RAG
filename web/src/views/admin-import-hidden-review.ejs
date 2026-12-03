@@ -5,6 +5,7 @@
   <a class="btn-ghost xs" href="<%= item.edit %>#import-hidden-reviews">Về sửa bài học</a>
 </div>
 <p><%= item.exercise.title || item.draft.title %> · <strong><%= item.approved ? 'Đã duyệt' : 'Chờ duyệt' %></strong></p>
+<% if (actionError) { %><p class="alert" role="alert"><%= actionError %></p><% } %>
 <% if (error) { %><p class="alert" role="alert"><%= error %></p><% } %>
 
 <% if (preview) { %>
@@ -30,12 +31,18 @@
   </section>
 <% } %>
 
-<% if (proof && !item.approved) { %>
-  <form method="post" class="admin-content-actions">
+<div class="admin-content-actions">
+  <% if (proof && !item.approved) { %>
+    <form method="post" class="inline">
+      <%- include('partials/csrf') %>
+      <input type="hidden" name="proof" value="<%= proof %>">
+      <button type="submit" class="btn-primary">Duyệt bộ ẩn này</button>
+    </form>
+  <% } %>
+  <form method="post" action="<%= item.reviewBase + item.id %>/regenerate" class="inline">
     <%- include('partials/csrf') %>
-    <input type="hidden" name="proof" value="<%= proof %>">
-    <button type="submit" class="btn-primary">Duyệt bộ ẩn này</button>
+    <button type="submit" class="btn-ghost">Sinh lại bộ ẩn</button>
   </form>
-<% } %>
+</div>
 
 <%- include('partials/admin-footer') %>
