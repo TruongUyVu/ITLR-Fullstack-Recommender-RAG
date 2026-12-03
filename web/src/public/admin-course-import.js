@@ -5,7 +5,7 @@ const status = document.querySelector("[data-import-status]");
 const result = document.querySelector("[data-import-result]");
 const links = document.querySelector("[data-import-links]");
 const skipped = document.querySelector("[data-import-skipped]");
-const skips = skipped.querySelector("ul");
+const review = document.querySelector("[data-import-review]");
 const extensions = form.dataset.extensions.split(",");
 const limit = Number(form.dataset.maxFiles);
 const maxSize = Number(form.dataset.maxFileBytes);
@@ -14,14 +14,13 @@ const maxTotal = Number(form.dataset.maxTotalBytes);
 if ("webkitdirectory" in folder) button.disabled = false;
 else status.textContent = "Trình duyệt này chưa cho phép chọn thư mục.";
 
-function showSkipped(items) {
-  skips.replaceChildren(...items.map(({ path, reason }) => {
+function showNotices(section, items) {
+  section.querySelector("ul").replaceChildren(...items.map(({ path, reason }) => {
     const row = document.createElement("li");
     row.textContent = path + " · " + reason;
     return row;
   }));
-  skipped.hidden = items.length === 0;
-  result.hidden = skipped.hidden && !links.childElementCount;
+  section.hidden = items.length === 0;
 }
 
 function courseLink(href, text) {
@@ -36,8 +35,11 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   button.disabled = true;
   links.replaceChildren();
-  showSkipped([]);
+  showNotices(skipped, []);
+  showNotices(review, []);
+  result.hidden = true;
   const ignored = [];
+  const decisions = [];
   try {
     const files = [...folder.files].filter(file => {
       if (extensions.some(extension => file.name.toLowerCase().endsWith(extension))) return true;
@@ -61,6 +63,7 @@ form.addEventListener("submit", async (event) => {
     });
     const data = await response.json().catch(() => null);
     if (data?.skipped) ignored.push(...data.skipped);
+    if (data?.review) decisions.push(...data.review);
     if (!response.ok) {
       const fallback = response.status === 403 || response.redirected
         ? "Phiên đăng nhập đã thay đổi. Hãy tải lại trang rồi thử lại."
@@ -74,10 +77,16 @@ form.addEventListener("submit", async (event) => {
     links.append(courseLink(url + "/preview", "Xem trước khóa học"), courseLink(url, "Mở quản lý bài học"));
     status.textContent = data.course.existing ? "Thư mục này đã được nhập vào khóa “" + data.course.title + "”."
       : "Đã tạo khóa “" + data.course.title + "” với " + data.lessonCount + " bài nháp từ " + data.importedFiles + " tệp.";
+    if (!data.course.existing && data.sqlExerciseCount) {
+      status.textContent += " Đã tạo " + data.sqlExerciseCount + " bài tập SQL chấm tự động ở dạng nháp.";
+      if (data.needsHiddenCount) status.textContent += " Cần bổ sung bộ dữ liệu ẩn cho " + data.needsHiddenCount + " bài tập trước khi xuất bản.";
+    }
   } catch (error) {
     status.textContent = error.message;
   } finally {
-    showSkipped(ignored);
+    showNotices(skipped, ignored);
+    showNotices(review, decisions);
+    result.hidden = skipped.hidden && review.hidden && !links.childElementCount;
     button.disabled = false;
   }
 });

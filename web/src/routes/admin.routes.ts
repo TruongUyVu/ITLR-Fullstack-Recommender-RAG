@@ -520,8 +520,9 @@ adminRouter.post("/courses/import", async (req, res) => {
   if (!folder) return res.status(400).json({ error: "Hãy chọn đúng một thư mục có tài liệu." });
   const candidateTitle = formText(req.body?.title) ||
     folder.root.replace(/_/gu, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/u, "");
-  const { key, lessons, skipped, importedFiles } = await organizeCourseFolder(folder.paths, files);
-  if (!lessons.length) return res.status(422).json({ error: "Không có tài liệu đọc được trong thư mục.", skipped });
+  const { key, lessons, skipped, review, importedFiles, sqlExerciseCount, needsHiddenCount } =
+    await organizeCourseFolder(folder.paths, files);
+  if (!lessons.length) return res.status(422).json({ error: "Không có bài học đủ nội dung để nhập.", skipped, review });
   const courseInput = courseSchema.safeParse({
     title: candidateTitle,
     category: formText(req.body?.category) || "Khóa học từ tài liệu",
@@ -545,7 +546,9 @@ adminRouter.post("/courses/import", async (req, res) => {
       }
     }
     await client.query("COMMIT");
-    res.status(course.existing ? 200 : 201).json({ course, importedFiles, lessonCount: lessons.length, skipped });
+    res.status(course.existing ? 200 : 201).json({
+      course, importedFiles, lessonCount: lessons.length, skipped, review, sqlExerciseCount, needsHiddenCount,
+    });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;

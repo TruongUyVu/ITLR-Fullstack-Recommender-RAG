@@ -5,7 +5,7 @@ import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable, type SqlDispl
 import { frozenSqlDatasetsExist, prepareFrozenSqlCases, type FrozenSqlCase } from "./sql-frozen-datasets";
 
 const referenceLimit = 160000;
-const maxExercises = 12;
+export const maxSqlExercises = 12;
 export const maxHiddenSqlCases = 5;
 export const frozenSqlCaseIdsInput = z.array(z.string().uuid().transform((value) => value.toLowerCase()))
   .max(maxHiddenSqlCases).refine((ids) => new Set(ids).size === ids.length);
@@ -272,9 +272,9 @@ export async function prepareSqlExercises(
   if (typeof encoded === "string") {
     try { raw = JSON.parse(encoded); } catch {}
   }
-  const parsed = z.array(draftInput).max(maxExercises).safeParse(raw);
+  const parsed = z.array(draftInput).max(maxSqlExercises).safeParse(raw);
   if (!parsed.success) return { values, exercises, error: "Danh sách bài tập SQL không hợp lệ. Tối đa " +
-    maxExercises + " bài tập mỗi bài học, " + maxHiddenSqlCases + " bộ ẩn cố định và " +
+    maxSqlExercises + " bài tập mỗi bài học, " + maxHiddenSqlCases + " bộ ẩn cố định và " +
     maxRandomSqlCases + " bộ ẩn ngẫu nhiên mỗi bài tập." };
 
   const known = new Set([...published, ...saved].map(({ id }) => id));

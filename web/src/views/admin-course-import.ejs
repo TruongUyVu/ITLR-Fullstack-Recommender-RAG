@@ -29,9 +29,18 @@
     </select>
   </label>
   <p class="muted small admin-field-wide">
-    Hệ thống xếp bài theo tên thư mục con và tên tệp, dùng đề bài có sẵn hoặc thêm câu hỏi luyện tập.
-    Khóa học và các bài đều được lưu nháp để anh chị xem lại trước khi xuất bản.
+    Hệ thống xếp bài theo tên thư mục con và tên tệp. Khóa học và các bài đều được lưu nháp.
   </p>
+  <details class="admin-field-wide">
+    <summary>Chuẩn bị thư mục có bài tập SQL</summary>
+    <p>Trong một tệp, đặt tiêu đề <strong>Bài tập SQL</strong>. Dưới đó, dùng các mục <strong>Đề bài</strong>,
+      <strong>Dữ liệu mẫu</strong>, <strong>Câu SQL đáp án</strong> và <strong>Gợi ý</strong>. Đặt các câu lệnh
+      trong khối mã SQL. Có thể thêm một hoặc nhiều mục <strong>Dữ liệu ẩn</strong>.</p>
+    <p>Nếu dùng nhiều tệp, đặt <code>de-bai.md</code>, <code>setup.sql</code>, <code>answer.sql</code>
+      cùng thư mục con. Có thể thêm <code>hints.txt</code> và <code>hidden.sql</code>. Phần dữ liệu mẫu cần có
+      SQL tạo bảng và nạp dữ liệu. Có thể bổ sung đề bài còn thiếu và bộ ẩn có kết quả khác dữ liệu mẫu
+      trong màn hình sửa bài trước khi xuất bản.</p>
+  </details>
   <div class="admin-content-actions admin-field-wide">
     <button type="submit" class="btn-primary" disabled>Nhập và tạo bản nháp</button>
   </div>
@@ -43,6 +52,10 @@
   <div class="admin-content-actions" data-import-links></div>
   <div hidden data-import-skipped>
     <h2>Tệp bỏ qua</h2>
+    <ul></ul>
+  </div>
+  <div hidden data-import-review>
+    <h2>Bài SQL cần xem lại</h2>
     <ul></ul>
   </div>
 </section>
