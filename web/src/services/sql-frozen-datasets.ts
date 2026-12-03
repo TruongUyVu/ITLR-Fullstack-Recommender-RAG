@@ -201,7 +201,7 @@ export const frozenDeletionHistoryTimeZone = "Asia/Ho_Chi_Minh";
 
 type FrozenDatasetDeletionFilters = { name: string; admin: string; from: string; to: string };
 
-export const frozenHistoryExportKinds = ["deletion_history", "export_audit", "study_progress"] as const;
+export const frozenHistoryExportKinds = ["deletion_history", "export_audit", "study_progress", "hidden_history"] as const;
 type FrozenHistoryExportKind = (typeof frozenHistoryExportKinds)[number];
 type FrozenHistoryExportStatus = "started" | "completed" | "interrupted";
 type FrozenHistoryExportFilters = {
@@ -211,7 +211,8 @@ type FrozenHistoryExportFilters = {
 type FrozenHistoryExportRequest =
   | { kind: "deletion_history"; filters: FrozenDatasetDeletionFilters }
   | { kind: "export_audit"; filters: FrozenHistoryExportFilters }
-  | { kind: "study_progress"; filters: Record<string, never> };
+  | { kind: "study_progress"; filters: Record<string, never> }
+  | { kind: "hidden_history"; filters: { admin: string; action: "" | "regenerated" | "approved"; exercise: string; from: string; to: string } };
 
 type FrozenHistoryExport = FrozenHistoryExportRequest & {
   actor_name: string;

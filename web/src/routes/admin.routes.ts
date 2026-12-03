@@ -815,6 +815,7 @@ const exportKindLabels = {
   deletion_history: "CSV lịch sử xóa bộ ẩn",
   export_audit: "CSV nhật ký xuất",
   study_progress: "CSV tiến độ học tập",
+  hidden_history: "CSV lịch sử bộ ẩn",
 };
 const exportRoleLabels = { admin: "Admin", user: "User" };
 const deletionTime = new Intl.DateTimeFormat("vi-VN", {
@@ -922,7 +923,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
     res, filename, readFrozenHistoryExportBatches(filters, exportId),
     ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
       "Tên bộ đã lọc", "Tên hoặc email đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
-      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò", "Vai trò đã lọc"],
+      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò", "Vai trò đã lọc", "Thao tác đã lọc", "Bài SQL đã lọc"],
     (entry) => [
       entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
       entry.kind === "deletion_history" ? entry.filters.name ?? "" : "",
@@ -932,6 +933,8 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       entry.kind === "export_audit" && entry.filters.kind ? exportKindLabels[entry.filters.kind] : "",
       entry.row_count ?? "", exportRoleLabels[entry.actor_role],
       entry.kind === "export_audit" && entry.filters.role ? exportRoleLabels[entry.filters.role] : "",
+      entry.kind === "hidden_history" && entry.filters.action ? (entry.filters.action === "regenerated" ? "Sinh lại" : "Duyệt") : "",
+      entry.kind === "hidden_history" ? entry.filters.exercise : "",
     ],
   ));
 });
@@ -1208,11 +1211,11 @@ adminRouter.get("/sql-exercises/hidden-history/export.csv", async (req, res) => 
   if (res.destroyed) return;
   type Event = { actor_name: string; actor_email: string; action: string; created_at: Date;
     course_title: string; lesson_title: string; exercise_title: string; dataset_id: string; previous_dataset_id: string | null };
-  await sendCsv(res, filename, readFrozenHistoryBatches<Event>(hiddenHistoryQuery(parsed.data)),
+  await auditCsvExport(req.user!, { kind: "hidden_history", filters: parsed.data }, () => sendCsv(res, filename, readFrozenHistoryBatches<Event>(hiddenHistoryQuery(parsed.data)),
     ["Quản trị viên", "Email quản trị viên", "Thao tác", "Thời gian (giờ Việt Nam)", "Khóa học", "Bài học", "Bài SQL", "Mã bộ", "Mã bộ trước"],
     entry => [entry.actor_name,entry.actor_email,entry.action === "regenerated" ? "Sinh lại" : "Duyệt",
       deletionTime.format(entry.created_at),entry.course_title,entry.lesson_title,entry.exercise_title,entry.dataset_id,entry.previous_dataset_id ?? ""],
-  );
+  ));
 });
 
 async function findImportedHiddenReview(req: Request, res: Response) {

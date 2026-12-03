@@ -363,6 +363,8 @@ Chỉ Admin được xem dữ liệu ẩn và kết quả đáp án trong phần
 
 ## Bộ ẩn cố định và nhật ký CSV
 
+Mỗi lượt tải CSV lịch sử bộ ẩn được ghi trong **Nhật ký xuất CSV** với loại riêng **CSV lịch sử bộ ẩn**. Nhật ký lưu tên, email và vai trò Admin, thời điểm yêu cầu, số dòng dữ liệu gửi hoàn tất và bộ lọc đã dùng gồm Admin, thao tác, bài SQL, ngày bắt đầu và ngày kết thúc. Lượt trống ghi 0 dòng. Lượt gián đoạn giữ số dòng chưa xác định. Chọn loại tệp này để tra riêng hoặc xuất nhật ký cùng các bộ lọc đã lưu. Chỉ Admin được xem và tải nhật ký.
+
 Trong **Lịch sử bộ ẩn**, bấm **Xuất CSV** để tải toàn bộ lượt khớp bộ lọc đang chọn, gồm cả các trang tiếp theo. Tệp UTF-8 có tên và email Admin, thao tác, thời gian theo giờ Việt Nam, khóa học, bài học, bài SQL, mã bộ và mã bộ trước khi sinh lại. Chỉ Admin được tải.
 
 Trong **Lịch sử bộ ẩn**, có thể kết hợp bộ lọc theo một phần tên hoặc email Admin, thao tác **Sinh lại/Duyệt**, một phần tên bài SQL và khoảng ngày. Khoảng ngày dùng giờ Việt Nam và bao gồm ngày kết thúc. Chuyển trang giữ các bộ lọc đang chọn. Dùng **Xóa bộ lọc** để xem lại toàn bộ. Chỉ Admin được truy cập trang lịch sử.

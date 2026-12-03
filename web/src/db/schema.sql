@@ -234,7 +234,7 @@ DO $csv_export_schema$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'sql_frozen_history_exports'::regclass AND conname = 'sql_frozen_history_exports_kind_allowed'
+    WHERE conrelid = 'sql_frozen_history_exports'::regclass AND conname IN ('sql_frozen_history_exports_kind_allowed', 'sql_frozen_history_exports_kind_v2')
   ) THEN
     ALTER TABLE sql_frozen_history_exports
       DROP CONSTRAINT IF EXISTS sql_frozen_history_exports_export_kind_check,
@@ -242,6 +242,15 @@ BEGIN
         CHECK (export_kind IN ('deletion_history', 'export_audit', 'study_progress'));
   END IF;
 END $csv_export_schema$;
+DO $hidden_csv_export_schema$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'sql_frozen_history_exports'::regclass AND conname = 'sql_frozen_history_exports_kind_v2') THEN
+    ALTER TABLE sql_frozen_history_exports DROP CONSTRAINT IF EXISTS sql_frozen_history_exports_kind_allowed;
+    ALTER TABLE sql_frozen_history_exports ADD CONSTRAINT sql_frozen_history_exports_kind_v2
+      CHECK (export_kind IN ('deletion_history', 'export_audit', 'study_progress', 'hidden_history'));
+  END IF;
+END $hidden_csv_export_schema$;
 CREATE INDEX IF NOT EXISTS idx_sql_frozen_history_exports_recent
   ON sql_frozen_history_exports (requested_at DESC, id DESC);
 ALTER TABLE lessons ADD COLUMN IF NOT EXISTS admin_edited BOOLEAN NOT NULL DEFAULT false;
