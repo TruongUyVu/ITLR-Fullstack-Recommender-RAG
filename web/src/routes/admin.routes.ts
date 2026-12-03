@@ -931,7 +931,7 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
     res, filename, readFrozenHistoryExportBatches(filters, exportId),
     ["Người xuất", "Email người xuất", "Thời gian xuất (giờ Việt Nam)",
       "Tên bộ đã lọc", "Tên hoặc email đã lọc", "Từ ngày đã lọc", "Đến ngày đã lọc", "Trạng thái gửi",
-      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò", "Vai trò đã lọc", "Thao tác đã lọc", "Bài SQL đã lọc"],
+      "Loại tệp", "Trạng thái gửi đã lọc", "Loại tệp đã lọc", "Số dòng dữ liệu", "Vai trò", "Vai trò đã lọc", "Thao tác đã lọc", "Bài SQL đã lọc", "Mã bộ đã lọc", "Mã bộ trước đã lọc"],
     (entry) => [
       entry.actor_name, entry.actor_email, deletionTime.format(entry.requested_at),
       entry.kind === "deletion_history" ? entry.filters.name ?? "" : "",
@@ -944,6 +944,8 @@ adminRouter.get("/sql-exercises/frozen/history/exports/export.csv", async (req, 
       (entry.kind === "hidden_history" || entry.kind === "export_audit") && entry.filters.action
         ? (entry.filters.action === "regenerated" ? "Sinh lại" : "Duyệt") : "",
       entry.kind === "hidden_history" || entry.kind === "export_audit" ? entry.filters.exercise ?? "" : "",
+      entry.kind === "hidden_history" ? entry.filters.dataset ?? "" : "",
+      entry.kind === "hidden_history" ? entry.filters.previous ?? "" : "",
     ],
   ));
 });
@@ -1171,12 +1173,17 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-frozen-preview/:datasetId",
 });
 
 const importedReviewRoute = "/courses/:id/lessons/:lessonId/hidden-review/:datasetId";
+const hiddenHistoryDatasetId = z.string().transform(formText).pipe(
+  z.union([z.literal(""), z.string().uuid("Nhập mã bộ UUID đầy đủ và hợp lệ.")]),
+).default("").transform(value => value.toLowerCase());
 const hiddenHistoryFilters = z.object({
   admin: historyAdminFilter,
   action: z.enum(["", "regenerated", "approved"], {
     errorMap: () => ({ message: "Chọn thao tác hợp lệ." }),
   }).default(""),
   exercise: boundedText("Tên bài SQL", 200).default("").transform(formText),
+  dataset: hiddenHistoryDatasetId,
+  previous: hiddenHistoryDatasetId,
   ...frozenHistoryDateRange,
 }).refine(historyDatesInOrder, historyDateOrderError);
 
@@ -1188,10 +1195,11 @@ adminRouter.get("/sql-exercises/hidden-history", async (req, res) => {
   const filters: z.infer<typeof hiddenHistoryFilters> = parsed.success ? parsed.data : {
     admin: formText(req.query.admin).slice(0,254), action: "", exercise: formText(req.query.exercise).slice(0,200),
     from: formText(req.query.from).slice(0,10), to: formText(req.query.to).slice(0,10),
+    dataset: formText(req.query.dataset).slice(0,36), previous: formText(req.query.previous).slice(0,36),
   };
   const error = !parsedPage.success ? "Số trang không hợp lệ." : !parsed.success ? parsed.error.issues[0].message : "";
   const statement = hiddenHistoryQuery(filters);
-  const entries = error ? [] : await query(statement.sql + " LIMIT 41 OFFSET $6", [...statement.values,(page-1)*40]);
+  const entries = error ? [] : await query(statement.sql + " LIMIT 41 OFFSET $8", [...statement.values,(page-1)*40]);
   if (error) res.status(400);
   res.render("admin-hidden-history", { title: "Lịch sử sinh lại và duyệt bộ ẩn",
     entries: entries.slice(0,40), page, filters, error,
@@ -1207,8 +1215,11 @@ function hiddenHistoryQuery(filters: z.infer<typeof hiddenHistoryFilters>) {
         AND ($3 = '' OR strpos(lower(exercise_title),lower($3)) > 0)
         AND ($4::date IS NULL OR created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
         AND ($5::date IS NULL OR created_at < (($5::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+        AND ($6::uuid IS NULL OR dataset_id = $6::uuid)
+        AND ($7::uuid IS NULL OR previous_dataset_id = $7::uuid)
       ORDER BY created_at DESC,id DESC`,
-    values: [filters.admin,filters.action,filters.exercise,filters.from || null,filters.to || null] };
+    values: [filters.admin,filters.action,filters.exercise,filters.from || null,filters.to || null,
+      filters.dataset || null,filters.previous || null] };
 }
 
 adminRouter.get("/sql-exercises/hidden-history/export.csv", async (req, res) => {

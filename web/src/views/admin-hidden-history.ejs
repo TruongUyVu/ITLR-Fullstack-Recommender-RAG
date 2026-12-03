@@ -17,6 +17,12 @@
     <input type="search" name="exercise" maxlength="200" value="<%= filters.exercise %>" placeholder="Tên bài SQL">
   </label>
   <label>Từ ngày<input type="date" name="from" value="<%= filters.from %>"></label>
+  <label>Mã bộ
+    <input type="text" name="dataset" maxlength="36" value="<%= filters.dataset %>" placeholder="UUID đầy đủ">
+  </label>
+  <label>Mã bộ trước
+    <input type="text" name="previous" maxlength="36" value="<%= filters.previous %>" placeholder="UUID đầy đủ">
+  </label>
   <label>Đến ngày<input type="date" name="to" value="<%= filters.to %>"></label>
   <div class="admin-content-actions">
     <button class="btn-primary" type="submit">Lọc lịch sử</button>

@@ -363,6 +363,8 @@ Chỉ Admin được xem dữ liệu ẩn và kết quả đáp án trong phần
 
 ## Bộ ẩn cố định và nhật ký CSV
 
+Trong **Lịch sử bộ ẩn**, có thể nhập **Mã bộ** và **Mã bộ trước** bằng UUID đầy đủ. Các mã được đối chiếu chính xác, chấp nhận chữ hoa hoặc chữ thường. Có thể kết hợp hai mã với Admin, thao tác, bài SQL và khoảng ngày. Phân trang và **Xuất CSV** dùng cùng bộ lọc. Nhật ký tải CSV lưu cả hai mã đã lọc. Chỉ Admin được xem và tải.
+
 Trong **Nhật ký xuất CSV**, chọn **Thao tác trong lịch sử bộ ẩn** và nhập **Tên bài SQL đã lọc** để tìm các lượt tải CSV lịch sử bộ ẩn có bộ lọc tương ứng. Tên bài hỗ trợ tìm một phần và không phân biệt hoa thường. Có thể kết hợp với loại tệp, người xuất, vai trò, khoảng ngày và trạng thái. Phân trang và CSV tải xuống áp dụng cùng bộ lọc. Lượt tải toàn bộ lịch sử với bộ lọc bài SQL để trống chỉ xuất hiện khi bộ lọc tên bài trên nhật ký cũng để trống. Chỉ Admin được xem và tải.
 
 Mỗi lượt tải CSV lịch sử bộ ẩn được ghi trong **Nhật ký xuất CSV** với loại riêng **CSV lịch sử bộ ẩn**. Nhật ký lưu tên, email và vai trò Admin, thời điểm yêu cầu, số dòng dữ liệu gửi hoàn tất và bộ lọc đã dùng gồm Admin, thao tác, bài SQL, ngày bắt đầu và ngày kết thúc. Lượt trống ghi 0 dòng. Lượt gián đoạn giữ số dòng chưa xác định. Chọn loại tệp này để tra riêng hoặc xuất nhật ký cùng các bộ lọc đã lưu. Chỉ Admin được xem và tải nhật ký.

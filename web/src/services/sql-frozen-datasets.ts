@@ -214,7 +214,7 @@ type FrozenHistoryExportRequest =
   | { kind: "deletion_history"; filters: FrozenDatasetDeletionFilters }
   | { kind: "export_audit"; filters: FrozenHistoryExportFilters }
   | { kind: "study_progress"; filters: Record<string, never> }
-  | { kind: "hidden_history"; filters: { admin: string; action: "" | "regenerated" | "approved"; exercise: string; from: string; to: string } };
+  | { kind: "hidden_history"; filters: { admin: string; action: "" | "regenerated" | "approved"; exercise: string; from: string; to: string; dataset?: string; previous?: string } };
 
 type FrozenHistoryExport = FrozenHistoryExportRequest & {
   actor_name: string;

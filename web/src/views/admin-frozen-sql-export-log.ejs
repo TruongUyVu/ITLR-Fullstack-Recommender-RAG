@@ -76,7 +76,7 @@
         <th scope="col">Số dòng dữ liệu</th>
       </tr></thead>
       <tbody>
-        <% for (const entry of entries) { const { name, admin, from, to, status, kind, role, action, exercise } = entry.filters; %>
+        <% for (const entry of entries) { const { name, admin, from, to, status, kind, role, action, exercise, dataset, previous } = entry.filters; %>
           <tr>
             <td><%= entry.actor_name %><div class="muted small"><%= entry.actor_email %></div></td>
             <td><%= roleLabels[entry.actor_role] %></td>
@@ -92,7 +92,9 @@
               <% if (role) { %><div>Vai trò · <%= roleLabels[role] %></div><% } %>
               <% if (action) { %><div>Thao tác · <%= action === 'regenerated' ? 'Sinh lại' : 'Duyệt' %></div><% } %>
               <% if (exercise) { %><div>Bài SQL · <%= exercise %></div><% } %>
-              <% if (!name && !admin && !from && !to && !status && !kind && !role && !action && !exercise) { %>
+              <% if (dataset) { %><div>Mã bộ · <%= dataset %></div><% } %>
+              <% if (previous) { %><div>Mã bộ trước · <%= previous %></div><% } %>
+              <% if (!name && !admin && !from && !to && !status && !kind && !role && !action && !exercise && !dataset && !previous) { %>
                 <span class="muted"><%= entry.kind === 'study_progress' ? 'Tiến độ cá nhân' : entry.kind === 'export_audit' ? 'Tất cả lượt xuất' : entry.kind === 'hidden_history' ? 'Tất cả lượt sinh lại và duyệt' : 'Tất cả lượt xóa' %></span>
               <% } %>
             </td>
