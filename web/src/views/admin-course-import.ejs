@@ -38,8 +38,8 @@
       trong khối mã SQL. Có thể thêm một hoặc nhiều mục <strong>Dữ liệu ẩn</strong>.</p>
     <p>Nếu dùng nhiều tệp, đặt <code>de-bai.md</code>, <code>setup.sql</code>, <code>answer.sql</code>
       cùng thư mục con. Có thể thêm <code>hints.txt</code> và <code>hidden.sql</code>. Phần dữ liệu mẫu cần có
-      SQL tạo bảng và nạp dữ liệu. Có thể bổ sung đề bài còn thiếu và bộ ẩn có kết quả khác dữ liệu mẫu
-      trong màn hình sửa bài trước khi xuất bản.</p>
+      SQL tạo bảng và nạp dữ liệu. Nếu chưa có bộ ẩn, hệ thống thử tạo một bộ cố định để anh chị xem và duyệt
+      trước khi xuất bản. Có thể bổ sung đề hoặc bộ ẩn trong màn hình sửa bài.</p>
   </details>
   <div class="admin-content-actions admin-field-wide">
     <button type="submit" class="btn-primary" disabled>Nhập và tạo bản nháp</button>
@@ -50,6 +50,10 @@
 <p role="status" aria-live="polite" data-import-status></p>
 <section hidden data-import-result>
   <div class="admin-content-actions" data-import-links></div>
+  <div hidden data-import-hidden-reviews>
+    <h2>Bộ dữ liệu ẩn tự sinh chờ duyệt</h2>
+    <ul></ul>
+  </div>
   <div hidden data-import-skipped>
     <h2>Tệp bỏ qua</h2>
     <ul></ul>

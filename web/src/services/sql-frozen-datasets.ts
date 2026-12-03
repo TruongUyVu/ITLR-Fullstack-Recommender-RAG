@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { createHash } from "node:crypto";
 import { pool, query } from "../db/pool";
 import type { AuthUser } from "../middleware/auth";
 import { executeFrozenLabSql } from "./sql-grader";
@@ -7,6 +8,46 @@ import type { SqlComparisonData } from "./sql-exercise";
 export interface FrozenSqlCase {
   id: string;
   reference: SqlComparisonData;
+}
+
+export interface ImportedHiddenReview {
+  lessonId: number;
+  key?: string;
+  approvedBy?: number;
+  approvedAt?: string;
+}
+
+export function importedHiddenReviewKey(setup: string, answer: string) {
+  return createHash("sha256").update(JSON.stringify([setup.trim(), answer.trim()])).digest("hex");
+}
+
+export async function getImportedHiddenReviews(ids: string[]) {
+  if (!ids.length) return new Map<string, ImportedHiddenReview>();
+  const rows = await query<{ id: string; import_review: ImportedHiddenReview }>(
+    "SELECT id, import_review FROM sql_frozen_datasets WHERE id = ANY($1::uuid[]) AND snapshot IS NOT NULL AND import_review IS NOT NULL",
+    [ids],
+  );
+  return new Map(rows.map(row => [row.id, row.import_review]));
+}
+
+export async function storeImportedHiddenCase(client: PoolClient, id: string, owner: number, lessonId: number, snapshot: Buffer) {
+  await client.query(
+    "INSERT INTO sql_frozen_datasets (id, owner_id, snapshot, name, import_review) VALUES ($1,$2,$3,$4,$5)",
+    [id, owner, snapshot, "Bộ ẩn tự sinh từ tài liệu", { lessonId }],
+  );
+}
+
+export async function approveImportedHiddenCase(id: string, lessonId: number, key: string, actorId: number, draft: object) {
+  const rows = await query(
+    `UPDATE sql_frozen_datasets AS d
+       SET import_review = jsonb_build_object('lessonId', l.id, 'key', $3::text, 'approvedBy', $4::int, 'approvedAt', clock_timestamp())
+      FROM lessons AS l
+     WHERE d.id = $1 AND d.snapshot IS NOT NULL AND d.import_review->>'lessonId' = l.id::text
+       AND l.id = $2 AND l.draft_content IS NOT DISTINCT FROM $5::jsonb
+     RETURNING d.id`,
+    [id, lessonId, key, actorId, draft],
+  );
+  return Boolean(rows.length);
 }
 
 export async function storeFrozenSqlDataset(id: string, owner: number, snapshot?: Buffer) {
@@ -36,8 +77,8 @@ export async function frozenSqlDatasetNames(ids: string[]) {
 
 export async function listFrozenSqlDatasets(search: string, offset: number) {
   const pageSize = 25;
-  const rows = await query<{ id: string; name: string | null }>(
-    `SELECT id, name FROM sql_frozen_datasets
+  const rows = await query<{ id: string; name: string | null; pending: boolean }>(
+    `SELECT id, name, import_review IS NOT NULL AND import_review->>'key' IS NULL AS pending FROM sql_frozen_datasets
       WHERE snapshot IS NOT NULL AND ($1 = '' OR strpos(lower(name), lower($1)) > 0 OR starts_with(id::text, lower($1)))
       ORDER BY lower(name) NULLS LAST, id LIMIT $2 OFFSET $3`, [search, pageSize + 1, offset],
   );
@@ -288,7 +329,10 @@ export async function getFrozenSqlSnapshot(id: string): Promise<Buffer | undefin
   return dataset?.snapshot;
 }
 
-export async function prepareFrozenSqlCases(ids: string[], answer: string, previous: FrozenSqlCase[] = []) {
+export async function prepareFrozenSqlCases(ids: string[], answer: string, previous: FrozenSqlCase[] = [], allowPending = false) {
+  if (!allowPending && [...(await getImportedHiddenReviews(ids)).values()].some(review => !review.key)) {
+    return { error: "Hãy xem trước và duyệt bộ dữ liệu ẩn tự sinh trước khi xuất bản." };
+  }
   const cases: FrozenSqlCase[] = [];
   const saved = new Map(previous.map(({ id, reference }) => [id, reference]));
   for (const [index, id] of ids.entries()) {

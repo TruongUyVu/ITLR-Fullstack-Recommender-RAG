@@ -6,6 +6,7 @@ const result = document.querySelector("[data-import-result]");
 const links = document.querySelector("[data-import-links]");
 const skipped = document.querySelector("[data-import-skipped]");
 const review = document.querySelector("[data-import-review]");
+const hiddenReviews = document.querySelector("[data-import-hidden-reviews]");
 const extensions = form.dataset.extensions.split(",");
 const limit = Number(form.dataset.maxFiles);
 const maxSize = Number(form.dataset.maxFileBytes);
@@ -37,6 +38,8 @@ form.addEventListener("submit", async (event) => {
   links.replaceChildren();
   showNotices(skipped, []);
   showNotices(review, []);
+  hiddenReviews.querySelector("ul").replaceChildren();
+  hiddenReviews.hidden = true;
   result.hidden = true;
   const ignored = [];
   const decisions = [];
@@ -55,7 +58,7 @@ form.addEventListener("submit", async (event) => {
     body.set("paths", JSON.stringify(files.map(file => file.webkitRelativePath)));
     for (const field of ["title", "category", "level"]) body.set(field, form.elements[field].value);
     for (const file of files) body.append("documents", file);
-    status.textContent = "Đang đọc " + files.length + " tệp và tạo bản nháp…";
+    status.textContent = "Đang đọc " + files.length + " tệp, tạo bản nháp và thử sinh dữ liệu ẩn…";
     const response = await fetch(form.action, {
       method: "POST",
       headers: { Accept: "application/json", "X-CSRF-Token": form.elements._csrf.value },
@@ -75,10 +78,17 @@ form.addEventListener("submit", async (event) => {
     }
     const url = "/admin/courses/" + data.course.item_id;
     links.append(courseLink(url + "/preview", "Xem trước khóa học"), courseLink(url, "Mở quản lý bài học"));
+    for (const { id, lessonId, title } of data.hiddenReviews ?? []) {
+      const row = document.createElement("li");
+      row.append(courseLink(url + "/lessons/" + lessonId + "/hidden-review/" + encodeURIComponent(id), title));
+      hiddenReviews.querySelector("ul").append(row);
+    }
+    hiddenReviews.hidden = !hiddenReviews.querySelector("ul").childElementCount;
     status.textContent = data.course.existing ? "Thư mục này đã được nhập vào khóa “" + data.course.title + "”."
       : "Đã tạo khóa “" + data.course.title + "” với " + data.lessonCount + " bài nháp từ " + data.importedFiles + " tệp.";
     if (!data.course.existing && data.sqlExerciseCount) {
       status.textContent += " Đã tạo " + data.sqlExerciseCount + " bài tập SQL chấm tự động ở dạng nháp.";
+      if (data.hiddenReviews?.length) status.textContent += " Có " + data.hiddenReviews.length + " bộ ẩn tự sinh chờ duyệt.";
       if (data.needsHiddenCount) status.textContent += " Cần bổ sung bộ dữ liệu ẩn cho " + data.needsHiddenCount + " bài tập trước khi xuất bản.";
     }
   } catch (error) {

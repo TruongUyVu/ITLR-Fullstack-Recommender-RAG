@@ -1,0 +1,14 @@
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><% for (const name of table.fields) { %><th scope="col"><%= name %></th><% } %></tr></thead>
+    <tbody>
+      <% for (const row of table.rows) { %>
+        <tr><% for (const value of row) { %><td><%= value === null ? 'NULL' : value %></td><% } %></tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>
+<% if (!table.rows.length) { %><p class="muted small">Không có dòng dữ liệu.</p><% } %>
+<% if (table.hasMoreRows || table.rowCount > table.rows.length || table.fieldCount > table.fields.length) { %>
+  <p class="muted small">Bản xem trước hiển thị một phần số dòng hoặc số cột.</p>
+<% } %>

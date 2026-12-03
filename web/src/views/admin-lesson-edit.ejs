@@ -5,6 +5,19 @@
   <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>#bai-hoc">Về danh sách bài học</a>
 </div>
 <p class="muted small"><%= course.title %></p>
+<% if (importedReviews.length) { %>
+  <section id="import-hidden-reviews" class="admin-sql-preview-case">
+    <h2>Bộ dữ liệu ẩn tự sinh</h2>
+    <p class="muted small">Nếu sửa SQL dữ liệu mẫu hoặc đáp án, hãy lưu nháp rồi xem lại bộ ẩn để duyệt phiên bản mới.</p>
+    <ul>
+      <% for (const entry of importedReviews) { %>
+        <li><%= entry.title %> · <strong><%= entry.approved ? 'Đã duyệt' : 'Chờ duyệt' %></strong>
+          <a class="btn-ghost xs" href="/admin/courses/<%= course.item_id %>/lessons/<%= lesson.id %>/hidden-review/<%= entry.id %>">Xem dữ liệu và kết quả</a>
+        </li>
+      <% } %>
+    </ul>
+  </section>
+<% } %>
 <form class="admin-content-form" action="/admin/courses/<%= course.item_id %>/lessons/<%= lesson.id %>/edit" method="post" aria-describedby="lesson-content-help">
   <%- include('partials/admin-lesson-fields', {
     values, error, allowSql: !lesson.sql_fixture_key,

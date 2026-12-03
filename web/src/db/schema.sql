@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS sql_frozen_datasets (
 );
 ALTER TABLE sql_frozen_datasets ADD COLUMN IF NOT EXISTS name TEXT
   CHECK (char_length(name) BETWEEN 1 AND 100);
+ALTER TABLE sql_frozen_datasets ADD COLUMN IF NOT EXISTS import_review JSONB;
 -- A removed dataset retains its UUID so a retry cannot recreate it from an old preview.
 ALTER TABLE sql_frozen_datasets ALTER COLUMN snapshot DROP NOT NULL;
 CREATE TABLE IF NOT EXISTS sql_frozen_dataset_deletions (

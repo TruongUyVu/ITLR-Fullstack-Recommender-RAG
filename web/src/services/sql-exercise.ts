@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { executeLabSql, executeRandomLabSql, SqlGraderUnavailable, type SqlDisplayResult } from "./sql-grader";
-import { frozenSqlDatasetsExist, prepareFrozenSqlCases, type FrozenSqlCase } from "./sql-frozen-datasets";
+import { frozenSqlDatasetsExist, getImportedHiddenReviews, importedHiddenReviewKey, prepareFrozenSqlCases,
+  type FrozenSqlCase, type ImportedHiddenReview } from "./sql-frozen-datasets";
 
 const referenceLimit = 160000;
 export const maxSqlExercises = 12;
@@ -132,6 +133,7 @@ export const sqlReferenceInput = z.object({
 export async function checkSqlExerciseReference(
   { setup, hiddenSetups, frozenCaseIds, randomCaseCount: count, randomSetup, answer }: z.infer<typeof sqlReferenceInput>,
   previous?: PublishedSqlExercise,
+  allowPendingFrozen = false,
 ): Promise<ReferenceCheck> {
   if (!answer) return { error: "Nhập câu SQL đáp án trước khi chạy thử." };
   if (hiddenSetups.length + frozenCaseIds.length > maxHiddenSqlCases) {
@@ -174,7 +176,7 @@ export async function checkSqlExerciseReference(
     hiddenCases.push({ setup: caseSetup, reference: expected });
     if (!differsFromSample && (await compareSqlExercise(reference, expected)).state === "different") differsFromSample = true;
   }
-  const frozen = await prepareFrozenSqlCases(frozenCaseIds, answer, previous?.frozenCases);
+  const frozen = await prepareFrozenSqlCases(frozenCaseIds, answer, previous?.frozenCases, allowPendingFrozen);
   if (!frozen.cases) return { actual, error: frozen.error };
   for (const item of frozen.cases) {
     if (!differsFromSample && (await compareSqlExercise(reference, item.reference)).state === "different") differsFromSample = true;
@@ -218,6 +220,7 @@ const draftInput = z.object({
 
 async function prepareSqlExercise(
   draft: z.infer<typeof draftInput>, publish: boolean, previous: PublishedSqlExercise | undefined,
+  reviews: Map<string, ImportedHiddenReview>, lessonId?: number,
 ): Promise<{ exercise?: PendingExercise; error?: string }> {
   const { hiddenSetups, frozenCaseIds, hints: hintText, ...fieldsToSave } = draft;
   const fields = [
@@ -244,6 +247,10 @@ async function prepareSqlExercise(
   }
   const setup = draft.setup.trim();
   const answer = draft.answer.trim();
+  if (frozenCaseIds.some(id => {
+    const review = reviews.get(id);
+    return review && (!review.key || (lessonId === review.lessonId && review.key !== importedHiddenReviewKey(setup, answer)));
+  })) return { error: "Hãy lưu nháp, xem trước và duyệt bộ dữ liệu ẩn tự sinh với câu SQL hiện tại trước khi xuất bản." };
   const sameSample = previous && previous.setup === setup && previous.answer === answer ? previous : undefined;
   try {
     const randomSetup = draft.randomSetup.trim();
@@ -264,6 +271,7 @@ async function prepareSqlExercise(
 
 export async function prepareSqlExercises(
   encoded: unknown, publish: boolean, published: PublishedSqlExercise[] = [], saved: SqlExerciseDraft[] = [],
+  lessonId?: number,
 ) {
   const values: z.infer<typeof draftInput>[] = [];
   const exercises: PendingExercise[] = [];
@@ -280,12 +288,15 @@ export async function prepareSqlExercises(
   const known = new Set([...published, ...saved].map(({ id }) => id));
   const seen = new Set<number>();
   values.push(...parsed.data);
+  const reviews = publish
+    ? await getImportedHiddenReviews([...new Set(values.flatMap(draft => draft.frozenCaseIds))])
+    : new Map<string, ImportedHiddenReview>();
   for (const [index, draft] of values.entries()) {
     if (draft.id !== null && (!known.has(draft.id) || seen.has(draft.id))) {
       return { values, exercises, error: "Danh sách bài tập đã thay đổi. Tải lại trang rồi thử lại." };
     }
     if (draft.id !== null) seen.add(draft.id);
-    const result = await prepareSqlExercise(draft, publish, published.find(({ id }) => id === draft.id));
+    const result = await prepareSqlExercise(draft, publish, published.find(({ id }) => id === draft.id), reviews, lessonId);
     if (result.error) return { values, exercises, error: "Bài tập " + (index + 1) + ". " + result.error };
     if (result.exercise) exercises.push(result.exercise);
   }

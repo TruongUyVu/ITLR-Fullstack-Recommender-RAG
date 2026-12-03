@@ -1,0 +1,41 @@
+<%- include('partials/admin-header') %>
+
+<div class="admin-head">
+  <h1 class="page-title">Duyệt bộ dữ liệu ẩn tự sinh</h1>
+  <a class="btn-ghost xs" href="<%= item.edit %>#import-hidden-reviews">Về sửa bài học</a>
+</div>
+<p><%= item.exercise.title || item.draft.title %> · <strong><%= item.approved ? 'Đã duyệt' : 'Chờ duyệt' %></strong></p>
+<% if (error) { %><p class="alert" role="alert"><%= error %></p><% } %>
+
+<% if (preview) { %>
+  <section class="admin-sql-preview-case">
+    <h2>Dữ liệu đầu vào</h2>
+    <% if (!preview.tables.length) { %><p class="muted">Bộ dữ liệu không có bảng để hiển thị.</p><% } %>
+    <% for (const table of preview.tables) { %>
+      <h3><%= table.schema %>.<%= table.name %></h3>
+      <%- include('partials/admin-import-hidden-table', { table: table.sample }) %>
+    <% } %>
+    <% if (preview.tableCount > preview.tables.length) { %><p class="muted small">Đang xem <%= preview.tables.length %> trên <%= preview.tableCount %> bảng.</p><% } %>
+  </section>
+
+  <section class="admin-sql-preview-case">
+    <h2>Kết quả câu SQL đáp án trên bộ này</h2>
+    <% if (preview.answer?.error) { %><p class="alert"><%= preview.answer.error %></p><% } %>
+    <% if (preview.answer && !preview.answer.error) { %>
+      <% for (const table of preview.answer.tables) { %>
+        <%- include('partials/admin-import-hidden-table', { table }) %>
+      <% } %>
+      <% if (preview.answer.tableCount > preview.answer.tables.length) { %><p class="muted small">Đang xem <%= preview.answer.tables.length %> trên <%= preview.answer.tableCount %> bảng kết quả.</p><% } %>
+    <% } %>
+  </section>
+<% } %>
+
+<% if (proof && !item.approved) { %>
+  <form method="post" class="admin-content-actions">
+    <%- include('partials/csrf') %>
+    <input type="hidden" name="proof" value="<%= proof %>">
+    <button type="submit" class="btn-primary">Duyệt bộ ẩn này</button>
+  </form>
+<% } %>
+
+<%- include('partials/admin-footer') %>

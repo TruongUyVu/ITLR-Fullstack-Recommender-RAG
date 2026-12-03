@@ -1,10 +1,12 @@
 import path from "node:path";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
 import multer from "multer";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool, query } from "../db/pool";
+import { env } from "../config/env";
 import { clearAuthCookie, requireAdmin, safeAccountNext } from "../middleware/auth";
 import { closeUserStreams } from "../services/realtime";
 import { csvDownloadHeaders, sendCsv } from "../services/csv-download";
@@ -12,6 +14,7 @@ import { newPasswordSchema } from "../services/password";
 import { parseYouTubeId } from "../services/social";
 import { extractText, appendCatalogRow } from "../services/dataset";
 import { courseImportExtensions, courseImportLimits, organizeCourseFolder, readCourseImportPaths } from "../services/course-folder-import";
+import { generateImportedHiddenCases } from "../services/sql-import-hidden";
 import { COURSE_LEVELS, courseResourceLink, type PublicationState } from "../services/course-catalog";
 import { renderMd } from "../services/markdown";
 import { getSeededSqlExercise, splitSqlLessonAnswer } from "../services/sql-lab";
@@ -21,10 +24,11 @@ import { assignSqlExerciseIds, checkSqlExerciseReference, editableSqlExercises, 
   type PublishedSqlExercise, type SqlExerciseDraft } from "../services/sql-exercise";
 import { previewFrozenLabSql, previewRandomLabSql, SqlGraderUnavailable } from "../services/sql-grader";
 import { getSqlPreview, removeSqlPreview, storeSqlPreview } from "../services/sql-preview-downloads";
-import { auditCsvExport, frozenDeletionHistoryTimeZone, frozenHistoryExportKinds, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+import { approveImportedHiddenCase, auditCsvExport, frozenDeletionHistoryTimeZone, frozenHistoryExportKinds, frozenSqlDatasetNames, frozenSqlDatasetsExist, getFrozenSqlDatasetUsage, getFrozenSqlSnapshot,
+  getImportedHiddenReviews, importedHiddenReviewKey,
   listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases,
   readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches,
-  removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, withFrozenSqlDatasets,
+  removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, storeImportedHiddenCase, withFrozenSqlDatasets,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
@@ -520,7 +524,7 @@ adminRouter.post("/courses/import", async (req, res) => {
   if (!folder) return res.status(400).json({ error: "Hãy chọn đúng một thư mục có tài liệu." });
   const candidateTitle = formText(req.body?.title) ||
     folder.root.replace(/_/gu, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/u, "");
-  const { key, lessons, skipped, review, importedFiles, sqlExerciseCount, needsHiddenCount } =
+  const { key, lessons, skipped, review, importedFiles, sqlExerciseCount } =
     await organizeCourseFolder(folder.paths, files);
   if (!lessons.length) return res.status(422).json({ error: "Không có bài học đủ nội dung để nhập.", skipped, review });
   const courseInput = courseSchema.safeParse({
@@ -532,22 +536,40 @@ adminRouter.post("/courses/import", async (req, res) => {
   });
   if (!courseInput.success) return res.status(400).json({ error: courseInput.error.issues[0].message });
 
+  const [existing] = await query<{ item_id: number; title: string }>(
+    "SELECT item_id, COALESCE(NULLIF(draft_content->>'title', ''), title) AS title FROM courses WHERE material_import_key = $1", [key],
+  );
+  if (existing) return res.json({ course: { ...existing, existing: true }, skipped, review });
+  const cancelled = new AbortController();
+  res.once("close", () => cancelled.abort());
+  const { snapshots, missing } = await generateImportedHiddenCases(lessons, review, cancelled.signal);
+  if (res.destroyed) return;
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const course = await insertManagedCourse(client, courseInput.data, false, key);
+    const hiddenReviews: { lessonId: number; id: string; title: string }[] = [];
     if (!course.existing) {
       for (const [index, lesson] of lessons.entries()) {
-        await client.query(
+        const { rows: [saved] } = await client.query<{ id: number }>(
           `INSERT INTO lessons (course_id, title, approved, publication_state, draft_content, sort_order, added_by)
-           VALUES ($1, $2, true, 'draft', $3, $4, $5)`,
+           VALUES ($1, $2, true, 'draft', $3, $4, $5) RETURNING id`,
           [course.item_id, lesson.title, lesson, index + 1, req.user!.id],
         );
+        for (const [number, exercise] of (lesson.sqlExercises ?? []).entries()) {
+          for (const id of exercise.frozenCaseIds ?? []) {
+            const snapshot = snapshots.get(id);
+            if (!snapshot) continue;
+            await storeImportedHiddenCase(client, id, req.user!.id, saved.id, snapshot);
+            hiddenReviews.push({ id, lessonId: saved.id, title: exercise.title || lesson.title + " · Bài SQL " + (number + 1) });
+          }
+        }
       }
     }
     await client.query("COMMIT");
     res.status(course.existing ? 200 : 201).json({
-      course, importedFiles, lessonCount: lessons.length, skipped, review, sqlExerciseCount, needsHiddenCount,
+      course, importedFiles, lessonCount: lessons.length, skipped, review, sqlExerciseCount, needsHiddenCount: missing, hiddenReviews,
     });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -1027,7 +1049,7 @@ async function readLessonForm(req: Request, publish: boolean, current?: ManagedL
       }
     }
   }
-  const prepared = await prepareSqlExercises(seeded ? undefined : encoded, publish, published, saved);
+  const prepared = await prepareSqlExercises(seeded ? undefined : encoded, publish, published, saved, current?.id);
   const values: LessonDraft = {
     title: formText(req.body?.title),
     markdown: typeof req.body?.markdown === "string" ? req.body.markdown : "",
@@ -1136,6 +1158,81 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-frozen-preview/:datasetId",
   return sendFrozenPreview(res, req.params.datasetId, exercise.answer);
 });
 
+const importedReviewRoute = "/courses/:id/lessons/:lessonId/hidden-review/:datasetId";
+
+async function findImportedHiddenReview(req: Request, res: Response) {
+  res.set("Cache-Control", "private, no-store");
+  const item = await findManagedLesson(req, res);
+  if (!item) return null;
+  const parsedId = frozenDatasetId.safeParse(req.params.datasetId);
+  const id = parsedId.success ? parsedId.data.toLowerCase() : "";
+  const draft = item.lesson.draft_content;
+  const exercise = draft?.sqlExercises?.find(entry => entry.frozenCaseIds?.includes(id));
+  const review = exercise && (await getImportedHiddenReviews([id])).get(id);
+  if (!draft || !exercise || !review || review.lessonId !== item.lesson.id) {
+    res.status(404).render("error", { title: "404", message: "Không tìm thấy bộ ẩn tự sinh trong bản nháp của bài này." });
+    return null;
+  }
+  const edit = "/admin/courses/" + item.course.item_id + "/lessons/" + item.lesson.id + "/edit";
+  const key = importedHiddenReviewKey(exercise.setup, exercise.answer);
+  return { id, draft, exercise, key, edit, lessonId: item.lesson.id, approved: key === review.key };
+}
+
+function signImportedHiddenPreview(id: string, key: string, userId: number, expires: number) {
+  return createHmac("sha256", env.jwtSecret).update(JSON.stringify(["hidden-import-review", id, key, userId, expires])).digest("hex");
+}
+
+adminRouter.get(importedReviewRoute, async (req, res) => {
+  const item = await findImportedHiddenReview(req, res);
+  if (!item) return;
+  const snapshot = await getFrozenSqlSnapshot(item.id);
+  const data = {
+    title: "Duyệt bộ dữ liệu ẩn tự sinh", item, proof: "", error: "",
+    preview: null as Awaited<ReturnType<typeof previewFrozenLabSql>> | null,
+  };
+  if (!snapshot) {
+    return res.status(404).render("admin-import-hidden-review", { ...data, error: "Bộ dữ liệu vừa bị xóa." });
+  }
+  const cancelled = new AbortController();
+  res.once("close", () => cancelled.abort());
+  try {
+    data.preview = await previewFrozenLabSql(snapshot, item.exercise.answer, cancelled.signal);
+    if (res.destroyed) return;
+    const checked = await checkSqlExerciseReference({
+      setup: item.exercise.setup, answer: item.exercise.answer,
+      frozenCaseIds: [item.id], hiddenSetups: [], randomCaseCount: 0, randomSetup: "",
+    }, undefined, true);
+    if ("error" in checked) data.error = checked.error;
+    else if (!data.preview.answer || data.preview.answer.error) data.error = "Chưa xem được kết quả đáp án của bộ này.";
+    else {
+      const expires = Date.now() + 15 * 60_000;
+      data.proof = expires + "." + signImportedHiddenPreview(item.id, item.key, req.user!.id, expires);
+    }
+    return res.render("admin-import-hidden-review", data);
+  } catch (error) {
+    if (res.destroyed) return;
+    if (error instanceof SqlGraderUnavailable) {
+      return res.status(error.status).render("admin-import-hidden-review", { ...data, error: error.message });
+    }
+    throw error;
+  }
+});
+
+adminRouter.post(importedReviewRoute, async (req, res) => {
+  const item = await findImportedHiddenReview(req, res);
+  if (!item) return;
+  const proof = typeof req.body?.proof === "string" ? /^(\d{13})\.([a-f0-9]{64})$/u.exec(req.body.proof) : null;
+  const expires = proof && Number(proof[1]);
+  const userId = req.user!.id;
+  if (!proof || !expires || expires < Date.now() || !timingSafeEqual(
+    Buffer.from(proof[2], "hex"), Buffer.from(signImportedHiddenPreview(item.id, item.key, userId, expires), "hex"),
+  ) || !await approveImportedHiddenCase(item.id, item.lessonId, item.key, userId, item.draft)) {
+    return res.status(409).render("error", { title: "Chưa duyệt được bộ ẩn",
+      message: "Bản nháp đã thay đổi hoặc phiên xem trước đã hết hạn. Hãy mở lại phần xem trước để duyệt." });
+  }
+  return res.redirect(303, item.edit + "#import-hidden-reviews");
+});
+
 const frozenDatasetRemovedError = "Có bộ ẩn cố định vừa bị xóa. Hãy bỏ bộ đó hoặc chọn bộ khác trước khi lưu.";
 
 function lessonFrozenIds(values: LessonDraft) {
@@ -1149,8 +1246,14 @@ function lessonFrozenNames(values: LessonDraft) {
 
 async function renderLessonEditor(res: Response, course: NonNullable<Awaited<ReturnType<typeof findCatalogItem>>>,
   lesson: ManagedLesson, values: LessonDraft, error = "") {
+  const saved = lesson.draft_content;
+  const [frozenNames, reviews] = await Promise.all([lessonFrozenNames(values), getImportedHiddenReviews(saved ? lessonFrozenIds(saved) : [])]);
+  const importedReviews = (saved?.sqlExercises ?? []).flatMap((exercise, index) => (exercise.frozenCaseIds ?? [])
+    .filter(id => reviews.get(id)?.lessonId === lesson.id)
+    .map(id => ({ id, title: exercise.title || "Bài SQL " + (index + 1),
+      approved: reviews.get(id)?.key === importedHiddenReviewKey(exercise.setup, exercise.answer) })));
   return res.render("admin-lesson-edit", {
-    title: "Sửa bài học", course, lesson, values, error, frozenNames: await lessonFrozenNames(values),
+    title: "Sửa bài học", course, lesson, values, error, frozenNames, importedReviews,
   });
 }
 

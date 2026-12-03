@@ -148,7 +148,7 @@ function setupFrozenLibrary(picker, frozen) {
   let active;
 
   function updateSelection() {
-    attach.disabled = !choice.value;
+    attach.disabled = !choice.value || datasets.some(dataset => dataset.id === choice.value && dataset.pending);
     usage.hidden = !choice.value;
     if (choice.value) usage.href = frozenUsageUrl(choice.value);
     else usage.removeAttribute("href");
@@ -160,9 +160,9 @@ function setupFrozenLibrary(picker, frozen) {
     const attached = new Set(frozen.ids());
     const placeholder = element("option", "Chọn bộ dữ liệu");
     placeholder.value = "";
-    choice.replaceChildren(placeholder, ...datasets.map(({ id, name }) => {
+    choice.replaceChildren(placeholder, ...datasets.map(({ id, name, pending }) => {
       const label = (name ? name + " · " : "Bộ chưa đặt tên · ") + id.slice(0, 8);
-      const option = element("option", attached.has(id) ? label + " · Đã gắn" : label);
+      const option = element("option", attached.has(id) ? label + " · Đã gắn" : pending ? label + " · Chờ duyệt" : label);
       option.value = id;
       option.disabled = attached.has(id);
       return option;

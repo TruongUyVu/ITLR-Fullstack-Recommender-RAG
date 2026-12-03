@@ -105,10 +105,59 @@ async function readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError)
   }
 }
 
+async function hiddenMutations(options) {
+  const db = await PGlite.create(options);
+  try {
+    const { rows: tables } = await db.query(
+      `SELECT pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) AS table_name,
+              ARRAY(SELECT pg_catalog.quote_ident(a.attname)
+                      FROM pg_catalog.pg_attribute a
+                     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                       AND a.attgenerated = '' AND a.attidentity = ''
+                       AND a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype,
+                                           'numeric'::regtype, 'float4'::regtype, 'float8'::regtype)
+                     ORDER BY a.attnum LIMIT 4) AS numeric_columns
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'r' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        ORDER BY (SELECT count(*) FROM pg_catalog.pg_constraint k WHERE k.contype = 'f' AND k.confrelid = c.oid),
+                 n.nspname, c.relname LIMIT 5`,
+    );
+    const mutations = [], numeric = [], additional = [];
+    for (const { table_name: table, numeric_columns: columns } of tables) {
+      const oneRow = "SELECT ctid FROM ONLY " + table + " ORDER BY ctid";
+      mutations.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " LIMIT 1)");
+      if (columns.length) numeric.push("UPDATE ONLY " + table + " SET " + columns[0] + " = " + columns[0] + " + 11");
+      additional.push("DELETE FROM ONLY " + table + " WHERE ctid = (" + oneRow + " DESC LIMIT 1)");
+      for (const column of columns.slice(1)) {
+        additional.push("UPDATE ONLY " + table + " SET " + column + " = " + column + " + 11");
+      }
+    }
+    return [...mutations, ...numeric, ...additional].slice(0, 12);
+  } finally {
+    await db.close().catch(() => {});
+  }
+}
+
+async function mutateHiddenSnapshot(options, mutation) {
+  const db = await PGlite.create(options);
+  try {
+    const [changed] = await db.exec(mutation);
+    if (!changed?.affectedRows) return undefined;
+    await db.exec("CHECKPOINT");
+    const snapshot = await db.dumpDataDir();
+    return snapshot.size <= maxRandomSnapshotBytes ? snapshot : undefined;
+  } catch {
+    // A generated change can violate a constraint. Another independent candidate may work.
+    return undefined;
+  } finally {
+    await db.close().catch(() => {});
+  }
+}
+
 async function execute() {
   const { canonicalResults, comparisonPayloadLimit, compareCanonicalResults } = await import("../public/sql-lab-compare.mjs");
   const { executeSql, displayResult, readSqlResult, sqlExecutionError } = await import("../public/sql-lab-result.mjs");
-  const { setup, sql, referenceSql, previewRandom, previewFrozen, frozenSnapshot, sandbox } = workerData;
+  const { setup, sql, referenceSql, previewRandom, previewFrozen, frozenSnapshot, generateHidden, sandbox } = workerData;
   const options = {
     ...memoryOptions, pgliteWasmModule: sandbox.module,
     loadDataDir: frozenSnapshot ? new Blob([Buffer.from(frozenSnapshot, "base64")]) : sandbox.snapshot,
@@ -127,6 +176,25 @@ async function execute() {
     }
     const answer = sql ? await readPreviewAnswer(sql, options, readSqlResult, sqlExecutionError) : undefined;
     return parentPort.postMessage({ ...data, answer: answer && displayResult(answer, previewLimits) });
+  }
+  if (generateHidden) {
+    const sample = await randomSnapshot(setup, options, displayResult);
+    if (!sample.snapshot) return parentPort.postMessage(sample);
+    const sampleOptions = { ...options, loadDataDir: sample.snapshot };
+    const baseline = bounded(await executeSql(PGlite, "", referenceSql, sampleOptions));
+    if (!baseline?.length) return parentPort.postMessage({ state: "invalid-reference" });
+    for (const mutation of await hiddenMutations(sampleOptions)) {
+      const snapshot = await mutateHiddenSnapshot(sampleOptions, mutation);
+      if (!snapshot) continue;
+      const candidate = { ...options, loadDataDir: snapshot };
+      const result = bounded(await executeSql(PGlite, "", referenceSql, candidate));
+      if (!result?.length || compareCanonicalResults(baseline, result).state !== "different") continue;
+      const repeat = bounded(await executeSql(PGlite, "", referenceSql, candidate));
+      if (repeat?.length && compareCanonicalResults(result, repeat).state === "correct") {
+        return parentPort.postMessage({ state: "generated", snapshot: Buffer.from(await snapshot.arrayBuffer()).toString("base64") });
+      }
+    }
+    return parentPort.postMessage({ state: "no-distinct-case" });
   }
   if (referenceSql) {
     const csv = previewRandom ? createPreviewCsv() : undefined;

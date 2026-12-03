@@ -8,6 +8,7 @@ const maxRunning = 2;
 const timeoutMs = 12000;
 const randomTimeoutMs = 27000;
 let running = 0;
+let generating = false;
 let sandbox;
 
 function json(res, status, data) {
@@ -46,8 +47,9 @@ function initialize() {
 
 function execute(res, input) {
   running += 1;
+  if (input.generateHidden) generating = true;
   const worker = launchWorker({ ...input, sandbox });
-  const longRun = Boolean(input.referenceSql || input.previewFrozen);
+  const longRun = Boolean(input.referenceSql || input.previewFrozen || input.generateHidden);
   let status = 503;
   let body = { error: "Chưa thể chạy SQL lúc này." };
   let finished = false;
@@ -72,6 +74,7 @@ function execute(res, input) {
   worker.once("exit", () => {
     clearTimeout(timeout);
     running -= 1;
+    if (input.generateHidden) generating = false;
     json(res, status, body);
   });
 }
@@ -82,7 +85,8 @@ const server = http.createServer((req, res) => {
   const random = previewRandom || req.url === "/random";
   const previewFrozen = req.url === "/frozen-preview";
   const frozen = previewFrozen || req.url === "/frozen";
-  if (req.method !== "POST" || (!random && !frozen && req.url !== "/run")) return json(res, 404, { error: "Not found" });
+  const generateHidden = req.url === "/generate-hidden";
+  if (req.method !== "POST" || (!random && !frozen && !generateHidden && req.url !== "/run")) return json(res, 404, { error: "Not found" });
   if (!sandbox) return json(res, 503, { error: "Dịch vụ thực hành SQL đang khởi động." });
   const chunks = [];
   let bytes = 0;
@@ -103,16 +107,17 @@ const server = http.createServer((req, res) => {
       ? typeof input?.snapshot === "string" && input.snapshot.length > 0 && input.snapshot.length <= maxFrozenSnapshotChars
       : typeof input?.setup === "string" && input.setup.length <= 16000 && !input.setup.includes("\0");
     if (!validSetup ||
-        (random && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
+        ((random || generateHidden) && (!input.setup.trim() || !validQuery(input.referenceSql))) ||
         (previewRandom && input.sql !== undefined) ||
-        ((input?.sql !== undefined || (!random && !previewFrozen)) && !validQuery(input?.sql))) {
+        ((input?.sql !== undefined || (!random && !previewFrozen && !generateHidden)) && !validQuery(input?.sql))) {
       return json(res, 400, { error: "Câu SQL không hợp lệ." });
     }
-    if (running >= maxRunning) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
-    try { execute(res, { setup: frozen ? "" : input.setup, sql: input.sql, referenceSql: random ? input.referenceSql : undefined,
-      previewRandom, previewFrozen, frozenSnapshot: frozen ? input.snapshot : undefined }); }
+    if (running >= maxRunning || (generateHidden && generating)) return json(res, 429, { error: "Đang xử lý các lượt chạy khác. Hãy thử lại." });
+    try { execute(res, { setup: frozen ? "" : input.setup, sql: input.sql, referenceSql: random || generateHidden ? input.referenceSql : undefined,
+      previewRandom, previewFrozen, generateHidden, frozenSnapshot: frozen ? input.snapshot : undefined }); }
     catch {
       running -= 1;
+      if (generateHidden) generating = false;
       json(res, 503, { error: "Chưa thể chạy SQL lúc này." });
     }
   });
