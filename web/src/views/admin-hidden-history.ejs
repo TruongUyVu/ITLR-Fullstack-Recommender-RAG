@@ -1,0 +1,24 @@
+<%- include('partials/admin-header') %>
+<h1>Lịch sử sinh lại và duyệt bộ ẩn</h1>
+<p class="muted">Các lượt thành công được ghi từ khi bật tính năng. Thời gian theo giờ Việt Nam.</p>
+<div class="table-wrap"><table class="table">
+<thead><tr><th>Thời gian</th><th>Quản trị viên</th><th>Thao tác</th><th>Khóa học và bài SQL</th><th>Bộ dữ liệu</th></tr></thead>
+<tbody>
+<% for (const entry of entries) { %>
+<tr>
+<td><%= formatTime(entry.created_at) %></td>
+<td><%= entry.actor_name %><div><%= entry.actor_email %></div></td>
+<td><%= entry.action === 'regenerated' ? 'Sinh lại' : 'Duyệt' %></td>
+<td><%= entry.course_title %><div><%= entry.lesson_title %> · <%= entry.exercise_title %></div>
+<a href="/admin/courses/<%= entry.course_id %>/lessons/<%= entry.lesson_id %>/edit">Mở bài học</a></td>
+<td><%= entry.dataset_id %><% if(entry.previous_dataset_id) { %><div>Bộ trước · <%= entry.previous_dataset_id %></div><% } %></td>
+</tr>
+<% } %>
+</tbody></table></div>
+<% if(!entries.length) { %><p>Chưa có lịch sử được ghi nhận.</p><% } %>
+<nav class="admin-pager">
+<% if(page > 1) { %><a href="?page=<%= page-1 %>">← Trước</a><% } %>
+<span>Trang <%= page %></span>
+<% if(hasNext) { %><a href="?page=<%= page+1 %>">Sau →</a><% } %>
+</nav>
+<%- include('partials/admin-footer') %>

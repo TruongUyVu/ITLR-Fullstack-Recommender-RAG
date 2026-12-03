@@ -28,7 +28,7 @@ import { approveImportedHiddenCase, auditCsvExport, frozenDeletionHistoryTimeZon
   getImportedHiddenReviews, importedHiddenReviewKey,
   listFrozenDatasetDeletions, listFrozenHistoryExports, listFrozenSqlDatasets, prepareFrozenSqlCases,
   readFrozenDatasetDeletionBatches, readFrozenHistoryExportBatches,
-  removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, storeImportedHiddenCase, withFrozenSqlDatasets,
+  removeUnusedFrozenSqlDataset, renameFrozenSqlDataset, storeFrozenSqlDataset, storeImportedHiddenCase, withFrozenSqlDatasets, recordHiddenReviewEvent,
   type FrozenSqlCase } from "../services/sql-frozen-datasets";
 import { AdminStats, AdminFileRow, AdminUserRow, AdminPostRow, BlobRow } from "../db/types";
 
@@ -1160,6 +1160,21 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-frozen-preview/:datasetId",
 
 const importedReviewRoute = "/courses/:id/lessons/:lessonId/hidden-review/:datasetId";
 
+adminRouter.get("/sql-exercises/hidden-history", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const page = Number(req.query.page ?? 1);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1000000) return res.status(400).send("Số trang không hợp lệ.");
+  const entries = await query(
+    "SELECT * FROM sql_hidden_review_events ORDER BY created_at DESC,id DESC LIMIT 41 OFFSET $1", [(page-1)*40],
+  );
+  res.render("admin-hidden-history", { title: "Lịch sử sinh lại và duyệt bộ ẩn",
+    entries: entries.slice(0,40), page, hasNext: entries.length > 40,
+    formatTime: (date: Date) => new Intl.DateTimeFormat("vi-VN", {
+      timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium",
+    }).format(date),
+  });
+});
+
 async function findImportedHiddenReview(req: Request, res: Response) {
   res.set("Cache-Control", "private, no-store");
   const item = await findManagedLesson(req, res);
@@ -1264,6 +1279,7 @@ adminRouter.post(importedReviewRoute + "/regenerate", async (req, res) => {
     );
     if (!updated.rowCount) return false;
     await storeImportedHiddenCase(client, id, req.user!.id, item.lessonId, result.snapshot);
+    await recordHiddenReviewEvent(client, "regenerated", id, item.id, item.lessonId, req.user!.id);
     return true;
   });
   if (!replaced) {

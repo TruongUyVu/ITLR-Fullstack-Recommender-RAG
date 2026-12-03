@@ -37,8 +37,28 @@ export async function storeImportedHiddenCase(client: PoolClient, id: string, ow
   );
 }
 
+export async function recordHiddenReviewEvent(
+  client: Pick<PoolClient, "query">, action: "regenerated" | "approved", datasetId: string,
+  previousId: string | null, lessonId: number, actorId: number,
+) {
+  await client.query(
+    `INSERT INTO sql_hidden_review_events
+      (action,dataset_id,previous_dataset_id,actor_id,actor_name,actor_email,course_id,course_title,lesson_id,lesson_title,exercise_title)
+     SELECT $1,$2::uuid,$3::uuid,u.id,u.name,u.email,c.item_id,COALESCE(c.draft_content->>'title',c.title),
+            l.id,COALESCE(l.draft_content->>'title',l.title),
+            COALESCE(NULLIF(e.value->>'title',''),'Bài SQL ' || e.position::text)
+       FROM lessons l JOIN courses c ON c.item_id=l.course_id JOIN users u ON u.id=$5
+       CROSS JOIN LATERAL jsonb_array_elements(l.draft_content->'sqlExercises') WITH ORDINALITY e(value,position)
+      WHERE l.id=$4 AND e.value->'frozenCaseIds' @> jsonb_build_array($2::uuid::text)`,
+    [action,datasetId,previousId,lessonId,actorId],
+  );
+}
+
 export async function approveImportedHiddenCase(id: string, lessonId: number, key: string, actorId: number, draft: object) {
-  const rows = await query(
+  return inDatasetTransaction(async client => {
+  const locked = await client.query("SELECT id FROM lessons WHERE id=$1 AND draft_content IS NOT DISTINCT FROM $2::jsonb FOR UPDATE", [lessonId,draft]);
+  if (!locked.rowCount) return false;
+  const { rows } = await client.query(
     `UPDATE sql_frozen_datasets AS d
        SET import_review = jsonb_build_object('lessonId', l.id, 'key', $3::text, 'approvedBy', $4::int, 'approvedAt', clock_timestamp())
       FROM lessons AS l
@@ -47,7 +67,9 @@ export async function approveImportedHiddenCase(id: string, lessonId: number, ke
      RETURNING d.id`,
     [id, lessonId, key, actorId, draft],
   );
+  if (rows.length) await recordHiddenReviewEvent(client, "approved", id, null, lessonId, actorId);
   return Boolean(rows.length);
+  });
 }
 
 export async function storeFrozenSqlDataset(id: string, owner: number, snapshot?: Buffer) {
