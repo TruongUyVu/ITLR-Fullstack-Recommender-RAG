@@ -363,6 +363,8 @@ Chỉ Admin được xem dữ liệu ẩn và kết quả đáp án trong phần
 
 ## Bộ ẩn cố định và nhật ký CSV
 
+Trong **Lịch sử bộ ẩn**, có thể kết hợp bộ lọc theo một phần tên hoặc email Admin, thao tác **Sinh lại/Duyệt**, một phần tên bài SQL và khoảng ngày. Khoảng ngày dùng giờ Việt Nam và bao gồm ngày kết thúc. Chuyển trang giữ các bộ lọc đang chọn. Dùng **Xóa bộ lọc** để xem lại toàn bộ. Chỉ Admin được truy cập trang lịch sử.
+
 Admin mở **Khóa học → Lịch sử bộ ẩn** tại `/admin/sql-exercises/hidden-history` để xem các lượt sinh lại và duyệt thành công từ khi bật tính năng. Mỗi lượt ghi tên và email Admin, thời gian theo giờ Việt Nam, khóa học, bài học, tên bài SQL và mã bộ dữ liệu. Lượt sinh lại ghi cả mã bộ trước. Có liên kết mở bài học. Lịch sử được lưu cùng giao dịch thay đổi dữ liệu và giữ thông tin tại thời điểm thao tác. Chỉ Admin được xem trang này.
 
 Trong **Sửa bài học**, Admin có thể đặt tên, xem dữ liệu và kết quả, gỡ bộ ẩn khỏi bài hoặc gắn lại từ **Chọn bộ ẩn đã lưu**. Liên kết **Đang dùng ở đâu** liệt kê các bài đang dùng bộ và mở đúng bài tập. Chỉ có thể xóa sau khi bộ đã được gỡ khỏi mọi bài, kể cả bài ẩn và bản nháp. Xóa có bước xác nhận và ghi tên bộ, người xóa, thời gian.

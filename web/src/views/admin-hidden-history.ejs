@@ -1,6 +1,29 @@
 <%- include('partials/admin-header') %>
 <h1>Lịch sử sinh lại và duyệt bộ ẩn</h1>
 <p class="muted">Các lượt thành công được ghi từ khi bật tính năng. Thời gian theo giờ Việt Nam.</p>
+<form class="admin-content-form" method="get" action="/admin/sql-exercises/hidden-history" aria-label="Lọc lịch sử bộ ẩn">
+  <label>Quản trị viên
+    <input type="search" name="admin" maxlength="254" value="<%= filters.admin %>" placeholder="Tên hoặc email">
+  </label>
+  <label>Thao tác
+    <select name="action">
+      <option value="">Tất cả thao tác</option>
+      <option value="regenerated" <%= filters.action === 'regenerated' ? 'selected' : '' %>>Sinh lại</option>
+      <option value="approved" <%= filters.action === 'approved' ? 'selected' : '' %>>Duyệt</option>
+    </select>
+  </label>
+  <label>Bài SQL
+    <input type="search" name="exercise" maxlength="200" value="<%= filters.exercise %>" placeholder="Tên bài SQL">
+  </label>
+  <label>Từ ngày<input type="date" name="from" value="<%= filters.from %>"></label>
+  <label>Đến ngày<input type="date" name="to" value="<%= filters.to %>"></label>
+  <div class="admin-content-actions">
+    <button class="btn-primary" type="submit">Lọc lịch sử</button>
+    <a class="btn-ghost" href="/admin/sql-exercises/hidden-history">Xóa bộ lọc</a>
+  </div>
+  <p class="muted small">Khoảng ngày tính theo giờ Việt Nam, gồm cả ngày kết thúc.</p>
+</form>
+<% if(error) { %><p class="alert" role="alert"><%= error %></p><% } %>
 <div class="table-wrap"><table class="table">
 <thead><tr><th>Thời gian</th><th>Quản trị viên</th><th>Thao tác</th><th>Khóa học và bài SQL</th><th>Bộ dữ liệu</th></tr></thead>
 <tbody>
@@ -15,10 +38,10 @@
 </tr>
 <% } %>
 </tbody></table></div>
-<% if(!entries.length) { %><p>Chưa có lịch sử được ghi nhận.</p><% } %>
+<% if(!error && !entries.length) { %><p><%= Object.values(filters).some(Boolean) ? 'Không có lượt nào khớp bộ lọc.' : 'Chưa có lịch sử được ghi nhận.' %></p><% } %>
 <nav class="admin-pager">
-<% if(page > 1) { %><a href="?page=<%= page-1 %>">← Trước</a><% } %>
+<% if(previousUrl) { %><a href="<%= previousUrl %>">← Trước</a><% } %>
 <span>Trang <%= page %></span>
-<% if(hasNext) { %><a href="?page=<%= page+1 %>">Sau →</a><% } %>
+<% if(nextUrl) { %><a href="<%= nextUrl %>">Sau →</a><% } %>
 </nav>
 <%- include('partials/admin-footer') %>

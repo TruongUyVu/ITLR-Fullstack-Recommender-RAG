@@ -1159,16 +1159,39 @@ adminRouter.post("/courses/:id/lessons/:lessonId/sql-frozen-preview/:datasetId",
 });
 
 const importedReviewRoute = "/courses/:id/lessons/:lessonId/hidden-review/:datasetId";
+const hiddenHistoryFilters = z.object({
+  admin: historyAdminFilter,
+  action: z.enum(["", "regenerated", "approved"], {
+    errorMap: () => ({ message: "Chọn thao tác hợp lệ." }),
+  }).default(""),
+  exercise: boundedText("Tên bài SQL", 200).default("").transform(formText),
+  ...frozenHistoryDateRange,
+}).refine(historyDatesInOrder, historyDateOrderError);
 
 adminRouter.get("/sql-exercises/hidden-history", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
-  const page = Number(req.query.page ?? 1);
-  if (!Number.isSafeInteger(page) || page < 1 || page > 1000000) return res.status(400).send("Số trang không hợp lệ.");
-  const entries = await query(
-    "SELECT * FROM sql_hidden_review_events ORDER BY created_at DESC,id DESC LIMIT 41 OFFSET $1", [(page-1)*40],
+  const parsedPage = frozenHistoryPage.safeParse(req.query.page);
+  const parsed = hiddenHistoryFilters.safeParse(req.query);
+  const page = parsedPage.success ? parsedPage.data : 1;
+  const filters = parsed.success ? parsed.data : {
+    admin: formText(req.query.admin).slice(0,254), action: "", exercise: formText(req.query.exercise).slice(0,200),
+    from: formText(req.query.from).slice(0,10), to: formText(req.query.to).slice(0,10),
+  };
+  const error = !parsedPage.success ? "Số trang không hợp lệ." : !parsed.success ? parsed.error.issues[0].message : "";
+  const entries = error ? [] : await query(
+    `SELECT * FROM sql_hidden_review_events
+      WHERE ($1 = '' OR strpos(lower(actor_name),lower($1)) > 0 OR strpos(lower(actor_email),lower($1)) > 0)
+        AND ($2 = '' OR action = $2)
+        AND ($3 = '' OR strpos(lower(exercise_title),lower($3)) > 0)
+        AND ($4::date IS NULL OR created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+        AND ($5::date IS NULL OR created_at < (($5::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+      ORDER BY created_at DESC,id DESC LIMIT 41 OFFSET $6`,
+    [filters.admin,filters.action,filters.exercise,filters.from || null,filters.to || null,(page-1)*40],
   );
+  if (error) res.status(400);
   res.render("admin-hidden-history", { title: "Lịch sử sinh lại và duyệt bộ ẩn",
-    entries: entries.slice(0,40), page, hasNext: entries.length > 40,
+    entries: entries.slice(0,40), page, filters, error,
+    ...frozenHistoryPageLinks(filters, page, entries.length > 40),
     formatTime: (date: Date) => new Intl.DateTimeFormat("vi-VN", {
       timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium",
     }).format(date),
