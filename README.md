@@ -349,6 +349,8 @@ Trong từng bộ xem trước, bấm **Lưu thành bộ ẩn cố định** đ�
 
 ## Nhập thư mục tài liệu và duyệt bộ ẩn
 
+Trang nhập có **Chọn tài liệu**, **Chọn thư mục** và vùng kéo thả tệp hoặc thư mục từ máy tính. Có thể chọn nhiều tệp cùng lúc. Danh sách hiển thị số tệp đã chọn, rồi bấm **Nhập và tạo bản nháp** để tự sắp khóa học, bài học và bài tập theo luồng nhập hiện có. Cấu trúc thư mục con được giữ để ghép các tệp bài SQL. Nhóm tệp rời dùng tên khóa học đã nhập hoặc tên mặc định **Tài liệu nhập**. Tài liệu vẫn được soạn nháp để Admin kiểm tra trước khi xuất bản.
+
 Admin mở **Quản trị → Khóa học → Nhập thư mục tài liệu** tại `/admin/courses/import`. Hệ thống dùng tên thư mục làm tên khóa học mặc định, sắp xếp bài theo thư mục con và tên tệp, rồi lưu khóa và bài học ở dạng nháp. Mỗi lượt nhận tối đa 20 tệp, 5 MB mỗi tệp và 24 MB tổng cộng. Các định dạng đọc gồm PDF có văn bản, DOCX, XLSX, XLS, Markdown, TXT và CSV. Các tệp SQL có tên nhận diện được dùng để soạn bài thực hành. Màn hình kết quả liệt kê tệp bỏ qua và bài SQL cần xem lại.
 
 - Trong cùng tài liệu, đặt mục **Bài tập SQL** và dùng các nhãn **Đề bài**, **Dữ liệu mẫu**, **Câu SQL đáp án**, **Gợi ý** và **Dữ liệu ẩn**. Đặt câu lệnh trong khối mã SQL. Một tài liệu có thể chứa nhiều mục bài tập.

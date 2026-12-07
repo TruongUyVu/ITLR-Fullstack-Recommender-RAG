@@ -9,9 +9,17 @@
       data-course-import data-extensions="<%= extensions.join(',') %>" data-max-files="<%= limits.files %>"
       data-max-file-bytes="<%= limits.fileBytes %>" data-max-total-bytes="<%= limits.totalBytes %>">
   <%- include('partials/csrf') %>
-  <label class="admin-field-wide">Thư mục tài liệu
-    <input type="file" name="documents" webkitdirectory multiple required aria-describedby="folder-import-help">
-  </label>
+  <section class="admin-field-wide admin-sql-preview-case" data-import-drop aria-label="Kéo thả tài liệu" tabindex="0">
+    <strong>Kéo thả tài liệu hoặc thư mục vào đây</strong>
+    <p>Chọn tệp hoặc cả thư mục từ máy tính để tạo khóa học và bài tập.</p>
+    <label>Chọn tài liệu
+      <input type="file" data-import-files multiple accept="<%= extensions.join(',') %>" aria-describedby="folder-import-help">
+    </label>
+    <label>Chọn thư mục
+      <input type="file" name="documents" webkitdirectory multiple aria-describedby="folder-import-help">
+    </label>
+    <p data-import-selection role="status" aria-live="polite">Chưa chọn tài liệu.</p>
+  </section>
   <p class="muted small admin-field-wide" id="folder-import-help">
     Hỗ trợ <%= extensions.map(ext => ext.slice(1).toUpperCase()).join(', ') %>.
     Mỗi lượt tối đa <%= limits.files %> tệp, <%= limits.fileBytes / 1048576 %> MB mỗi tệp và <%= limits.totalBytes / 1048576 %> MB tổng cộng.
